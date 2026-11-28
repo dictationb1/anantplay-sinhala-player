@@ -531,7 +531,7 @@ void main() {
       expect(dart.contains('1..104 (90 native + 14 Dart)'), isTrue);
       for (final stale in ['firstId = 85', 'firstId = 84',
           '1..98 (84 native + 14 Dart)', '1..98 with zero gaps']) {
-        expect(dart.contains(stale), isFalse, reason: stale + ' is dead');
+        expect(dart.contains(stale), isFalse, reason: '$stale is dead');
       }
     });
 

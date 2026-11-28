@@ -362,6 +362,26 @@ def gate_atlas():
         ok("all %d source paths DeepProbe reads are covered by atlasTrees" % len(paths))
 
 
+def gate_lab_hook_defaults():
+    """G8 — the lab hooks answer a device's TYPED DEFAULTS.
+
+    K4's live round trip reads K_SURFACE_STYLE; the probe transaction restores
+    a snapshot, so a fresh map without that key makes a healthy setting look
+    dead (K=4/5). This asserts the hook constructor seeds every key the C/K
+    domains mutate.
+    """
+    print("G8 — the lab hooks seed the typed defaults a device answers")
+    lab = read("lab", "ReceiverLab.java")
+    need = ("K_SURFACE_STYLE", "K_DYNAMIC_COLOR", "K_GLASS_OUTLINES", "K_MOTION")
+    hits = 0
+    for key in need:
+        if 'prefs.put(AppPrefs.%s,' % key not in lab:
+            hits += 1
+            bad("G8 LabHooks does not seed AppPrefs.%s (a probe writes it)" % key)
+    if not hits:
+        ok("LabHooks seeds all %d keys the C/K domains mutate" % len(need))
+
+
 def gate_probe_denominators():
     """G7 — ONE probe total, everywhere.
 
@@ -430,6 +450,7 @@ def main():
     gate_lab_sources()
     gate_lab_compile_closure()
     gate_atlas()
+    gate_lab_hook_defaults()
     gate_probe_denominators()
     gate_release_ladder()
     print("v350 gate: %d checks, %d failed" % (checks, len(problems)))

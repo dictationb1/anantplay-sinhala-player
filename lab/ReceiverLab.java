@@ -7405,10 +7405,25 @@ public class ReceiverLab {
          * a lab artifact masquerading as an app defect (the K=4/5 shape). Seed
          * the defaults a device would answer with.
          */
+        /**
+         * v3.5.0 — THE TYPED-DEFAULT CONTRACT. On device `getPref` IS
+         * SharedPreferences: a key nobody wrote returns the TYPED DEFAULT,
+         * never null. This map has no such defaults, and the probe transaction
+         * snapshots + restores it, so a key a probe MUTATES (the C domain
+         * writes K_SURFACE_STYLE) comes back as the value it had at capture
+         * time — which, on a fresh map, is nothing at all. K4's live round trip
+         * then read null and reported a red FAIL for a perfectly healthy
+         * setting (the K=4/5 shape the lab caught). Seed what a device would
+         * answer with.
+         */
         LabHooks() {
             prefs.put(AppPrefs.K_SURFACE_STYLE, "glass");
             prefs.put(AppPrefs.K_THEME_MODE, AppPrefs.THEME_DARK);
             prefs.put(AppPrefs.K_NET_ENGINE, "auto");
+            prefs.put(AppPrefs.K_DYNAMIC_COLOR, Boolean.FALSE);
+            prefs.put(AppPrefs.K_GLASS_OUTLINES, Boolean.TRUE);
+            prefs.put(AppPrefs.K_MOTION, Boolean.TRUE);
+            for (String k : AppPrefs.LONG_KEYS) prefs.putIfAbsent(k, Long.valueOf(0L));
         }
 
         @Override public java.util.Map<String, Object> snapshotPrefs() {

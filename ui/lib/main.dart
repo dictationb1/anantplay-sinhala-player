@@ -723,8 +723,9 @@ class ShellRootState extends State<ShellRoot> {
     //   (b) `onboardingVersion == 1` is NOT "a legacy finisher" — COMPLETION
     //       stamps version 2 while the wizard is still mounted, so the shape
     //       (version 1 + done false) is exactly a mid-wizard user, and the old
-    //       `legacyFinish ? 0 : ...` branch rewrote their stage to 0 on the
-    //       very next rebuild (Settings → Run setup guide → resume = Slide 1).
+    //       version-1 shortcut rewrote their stage to 0 on the very next
+    //       rebuild (Settings → Run setup guide → resume = Slide 1). It is
+    //       DELETED, and the laboratory asserts its literal absence.
     //   The bootstrap now NEVER writes a stage: the wizard owns the stage, the
     //   native authority answers it (onboardingStageQuery), and a genuine
     //   first-run starts at 0 only because nothing was ever persisted.
