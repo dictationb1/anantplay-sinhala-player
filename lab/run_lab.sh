@@ -76,6 +76,7 @@ javac -encoding UTF-8 -nowarn -cp lab/out/classes -d lab/out/classes \
   src/lk/techworld/anantplay/sicast/YouTubeExtractor.java \
   src/lk/techworld/anantplay/sicast/CronetBridge.java \
   src/lk/techworld/anantplay/sicast/PageSurface.java \
+  src/lk/techworld/anantplay/sicast/OnboardingStage.java \
   lab/ReceiverLab.java
 
 echo "── run the cast-protocol lab (GATING)"

@@ -1,27 +1,28 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-v3.5.0 — THE ANALYZER-SHAPED GATE (the six checks that a `flutter analyze`
-run would have caught, plus the two packaging checks that only a DEVICE run
-catches, all reachable from the sandbox and from the lab job).
+v3.5.0 — THE ANALYZER-SHAPED GATE.
 
 WHY THIS EXISTS
 ───────────────
-The first v3.5.0 CI run failed on four `flutter analyze` errors (a call
-expression in a `VoidCallback` slot, an undefined `$`-interpolation, and two
-unused members) and on three `javac` errors caused by ANDROID-typed sources
-that had been added to the pure-Java lab compile set. Neither class of
-mistake is visible to a brace-balance check, and neither should ever cost a
-full CI round-trip again. This script is the static stand-in:
+The v3.5.0 CI runs failed on four `flutter analyze` errors (a call expression in
+a `VoidCallback` slot, two `$`-interpolation slips, and two dead members), on
+three `javac` errors (android-typed sources inside the pure-Java compile set),
+and it would have failed the next emulator run on three source-atlas gaps. Not
+one of those is visible to a brace-balance check. This script reproduces every
+class statically, so the same defect can never cost a full CI round-trip again.
 
-  G1  a CALL EXPRESSION in a callback slot       (`onTap: f(context)`)
-  G2  an invalid `$` inside a NON-RAW string     (`'$((BASE'`)
-  G3  a private member declared and never used   (unused_field / unused_element)
-  G4  an ANDROID-TYPED source in the lab javac set
-  G5  a source DeepProbe reads that is NOT packed into the APK source atlas
-  G6  the release ladder identity (3.5.0 -> 30500, no 1e6 lane)
+  G1   call expression in a callback slot          onTap: f(context)
+  G2   invalid `$` in a NON-raw Dart string        'CODE=$((BASE'
+  G3   private member declared and never used      unused_field / unused_element
+  G3b  relative import with no used symbol         unused_import
+  G4b  Type.member() with no such member           cannot find symbol
+  G4   ANDROID-typed source in the lab javac set   package android.os does not exist
+  G4c  ReceiverLab naming a class it cannot compile cannot find symbol
+  G5   DeepProbe read not in the APK source atlas  probe reads "" on device
+  G6   the release ladder identity                3.5.0 -> 30500, no 1e6 lane
 
-Exit 0 = all green, exit 1 = a real defect. No network, no toolchain.
+Exit 0 = green, exit 1 = a real defect. No network, no toolchain.
 """
 
 import os
@@ -30,6 +31,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SIC = os.path.join(ROOT, "src", "lk", "techworld", "anantplay", "sicast")
+ROOT = os.path.abspath(ROOT)
 
 problems = []
 checks = 0
@@ -61,6 +63,60 @@ def dart_files():
                 if name.endswith(".dart"):
                     out.append(os.path.join(dirpath, name))
     return sorted(out)
+
+
+def strip_java(text):
+    """Blank out comments and string/char literals in ONE lexical pass.
+
+    A regex chain cannot do this: stripping `//` first turns the `//` inside
+    "https://…" into a comment that swallows the closing quote, and every
+    literal after it is mis-parsed. Hence the single pass.
+    """
+    out = []
+    i, n, state = 0, len(text), None
+    while i < n:
+        c = text[i]
+        nx = text[i + 1] if i + 1 < n else ""
+        if state is None:
+            if c == "/" and nx == "/":
+                state = "line"
+                i += 2
+                continue
+            if c == "/" and nx == "*":
+                state = "block"
+                i += 2
+                continue
+            if c in "\"'":
+                state = c
+                out.append(" ")
+                i += 1
+                continue
+            out.append(c)
+            i += 1
+            continue
+        if state == "line":
+            if c == "\n":
+                state = None
+                out.append(c)
+            i += 1
+            continue
+        if state == "block":
+            if c == "*" and nx == "/":
+                state = None
+                i += 2
+                continue
+            if c == "\n":
+                out.append(c)
+            i += 1
+            continue
+        # inside a string/char literal
+        if c == "\\":
+            i += 2
+            continue
+        if c == state:
+            state = None
+        i += 1
+    return "".join(out)
 
 
 def lex_strings(src):
@@ -126,8 +182,8 @@ def gate_dart():
     print("G1/G2/G3 — the analyzer-shaped Dart gate")
     call_re = re.compile(r"\b(" + "|".join(CALLBACK_SLOTS) + r")\s*:\s*([A-Za-z_][\w.]*)\s*\(")
     member_re = re.compile(
-        r"^\s*(?:late\s+)?(?:final\s+|const\s+|static\s+)*"
-        r"(?:[\w<>,\s\.\?]+\s+)?_\w+\s*(?:=|;|\{)", re.M)
+        r"^[ \t]*(?:late[ \t]+)?(?:final[ \t]+|const[ \t]+|static[ \t]+)*"
+        r"(?:[\w<>,\s\.\?]+[ \t]+)?(_\w+)[ \t]*(?:=|;|\{)", re.M)
 
     g1 = g2 = g3 = 0
     for path in dart_files():
@@ -146,11 +202,7 @@ def gate_dart():
                     bad("%s:%d G2 invalid interpolation `$%s` — escape it or use r''"
                         % (rel, line_of(src, idx), nxt))
         for m in member_re.finditer(src):
-            name = re.match(r"\s*(?:late\s+)?(?:final\s+|const\s+|static\s+)*"
-                            r"(?:[\w<>,\s\.\?]+\s+)?(_\w+)", m.group(0))
-            if not name:
-                continue
-            ident = name.group(1)
+            ident = m.group(1)
             if len(re.findall(r"\b%s\b" % re.escape(ident), src)) <= 1:
                 g3 += 1
                 bad("%s:%d G3 private member `%s` is declared and never used"
@@ -161,12 +213,7 @@ def gate_dart():
 
 
 def gate_unused_imports():
-    """G3b — a relative import whose every declared symbol is unused.
-
-    `flutter analyze` fails on `unused_import`; the check needs the IMPORTED
-    file's real public API (classes, functions, top-level consts), not the
-    filename, so this resolves the target and looks for each symbol.
-    """
+    """G3b — a relative import whose every declared symbol is unused."""
     print("G3b — relative imports carry at least one used symbol")
     hits = 0
     for path in dart_files():
@@ -203,51 +250,104 @@ def gate_unused_imports():
            % len(dart_files()))
 
 
+# ── Java ────────────────────────────────────────────────────────────────────
+JDK_TYPES = {"System", "Math", "Integer", "Long", "Boolean", "String", "Double",
+             "Float", "Character", "Object", "Class", "Thread", "Files", "Paths",
+             "Charsets", "TimeUnit", "Set", "HashSet", "List", "ArrayList",
+             "Arrays", "Collections", "Map", "HashMap", "Pattern", "Matcher",
+             "CharSequence", "StringBuilder", "ByteBuffer", "UncheckedIOException"}
+
+# Every engine the v3.5.0 work touched, PLUS the probes themselves — DeepProbe
+# is the class that calls PageSurface/CronetBridge/AdBlockEngine, so auditing
+# only the engines would have missed a renamed member.
+NEW_ENGINES = ("OnboardingStage", "CronetBridge", "PageSurface", "ThermalGuard",
+               "NetProfiles", "AdBlockEngine", "DeepProbe")
+
+
+def package_sources():
+    out = {}
+    for name in os.listdir(SIC):
+        if name.endswith(".java"):
+            with open(os.path.join(SIC, name), encoding="utf-8") as fh:
+                out[name[:-5]] = fh.read()
+    return out
+
+
+def gate_java_symbols():
+    """G4b — every `Type.member(` the v3.5.0 engines use really exists."""
+    print("G4b — the v3.5.0 engines only call members that exist")
+    files = package_sources()
+    hits = 0
+    for name in NEW_ENGINES:
+        body = strip_java(files[name])
+        for recv, meth in sorted(set(re.findall(
+                r"\b([A-Z]\w+)\.([a-zA-Z_]\w*)\s*\(", body))):
+            if recv in JDK_TYPES or recv not in files:
+                continue
+            if not re.search(r"\b%s\s*\(" % re.escape(meth), strip_java(files[recv])):
+                hits += 1
+                bad("G4b %s calls %s.%s() — no such member in %s.java"
+                    % (name, recv, meth, recv))
+    if not hits:
+        ok("every cross-class call in the %d v3.5.0 engines resolves" % len(NEW_ENGINES))
+
+
 def lab_javac_set():
     script = read("lab", "run_lab.sh")
     start = script.index("javac -encoding UTF-8 -nowarn -cp lab/out/classes")
     block = script[start:]
     end = block.index("lab/ReceiverLab.java")
-    files = re.findall(r"(src/[\w/]+\.java)", block[:end]) + ["lab/ReceiverLab.java"]
-    return files
+    return re.findall(r"(src/[\w/]+\.java)", block[:end]) + ["lab/ReceiverLab.java"]
 
 
 def gate_lab_sources():
     print("G4 — the lab javac set carries no ANDROID-typed source")
     files = lab_javac_set()
-    offenders = []
+    hits = 0
     for rel in files:
         src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
-        # The compile set may IMPORT android.* only where the stubs cover it
-        # (SharedPreferences / Context for AppPrefs, WatchHistory, OtaConfigSync).
-        # Anything that needs Build / PowerManager / the net stack is excluded.
-        for m in re.finditer(r"^import\s+android\.(os|net|media|app|view|widget|util)\.",
-                             src, re.M):
-            offenders.append("%s: %s" % (rel, m.group(0).strip()))
-    if offenders:
-        for o in offenders:
-            bad("G4 android-typed source in the javac set — %s" % o)
-    else:
-        ok("the javac set is %d files and none imports android.os/net/media/app/view/widget/util"
-           % len(files))
+        for m in re.finditer(
+                r"^import\s+android\.(os|net|media|app|view|widget|util)\.", src, re.M):
+            hits += 1
+            bad("G4 android-typed source in the javac set — %s: %s"
+                % (rel, m.group(0).strip().rstrip(";")))
+    if not hits:
+        ok("the javac set is %d files; none imports android.os/net/media/app/view/"
+           "widget/util" % len(files))
+
+
+def gate_lab_compile_closure():
+    """G4c — ReceiverLab's CODE may only name classes the javac set compiles."""
+    print("G4c — ReceiverLab's code only names classes the javac set compiles")
+    code = strip_java(read("lab", "ReceiverLab.java"))
+    compiled = {os.path.basename(p)[:-5] for p in lab_javac_set()}
+    hits = 0
+    for recv in sorted(set(re.findall(r"\b([A-Z]\w+)\.", code))):
+        if not os.path.exists(os.path.join(SIC, recv + ".java")):
+            continue
+        if recv not in compiled:
+            hits += 1
+            bad("G4c ReceiverLab names %s.… but %s.java is NOT in the javac set"
+                % (recv, recv))
+    if not hits:
+        ok("ReceiverLab names only its %d compiled peers" % len(compiled))
 
 
 def gate_atlas():
     print("G5 — every source DeepProbe reads is packed into the APK atlas")
     probe = read("src", "lk", "techworld", "anantplay", "sicast", "DeepProbe.java")
     gradle = read("android", "app", "build.gradle")
-    trees_block = gradle[gradle.index("def atlasTrees"):]
-    trees_block = trees_block[:trees_block.index("]")]
-    trees = re.findall(r'"([^"]+)"', trees_block)
+    block = gradle[gradle.index("def atlasTrees"):]
+    block = block[:block.index("]")]
+    trees = re.findall(r'"([^"]+)"', block)
     paths = sorted(set(re.findall(r'readOrEmpty\("([^"]+)"\)', probe)))
 
-    # DeepProbe.atlasAlias() is the ONE sanctioned rename: AAPT2 strips every
-    # DOT-PREFIXED asset path, so `.github/workflows/` ships as
-    # `github-workflows/` (packed by the explicit `from(...)` block below
-    # atlasTrees). The gate must model the alias, not just the tree list.
     def covered(path):
         if any(path == t or path.startswith(t + "/") for t in trees):
             return True
+        # AAPT2 strips DOT-PREFIXED asset paths, so `.github/workflows/` ships
+        # as `github-workflows/` (packed by the explicit from(...) block) and
+        # DeepProbe.atlasAlias() maps the path back. Model the alias.
         gh = ".github/workflows/"
         return (path.startswith(gh)
                 and ".github/workflows" in gradle
@@ -256,7 +356,8 @@ def gate_atlas():
     missing = [p for p in paths if not covered(p)]
     if missing:
         for m in missing:
-            bad("G5 DeepProbe reads `%s` but it is NOT in atlasTrees (reads \"\" on device)" % m)
+            bad("G5 DeepProbe reads `%s` but it is NOT in atlasTrees "
+                "(reads \"\" on device)" % m)
     else:
         ok("all %d source paths DeepProbe reads are covered by atlasTrees" % len(paths))
 
@@ -266,7 +367,7 @@ def gate_release_ladder():
     rel = read(".github", "workflows", "release-apk.yml")
     if "MAJOR * 1000000" in rel:
         bad("G6 the 1e6-scaled lane is back (3.5.0 would derive 3050000)")
-    elif 'CODE=$((BASE + LETTER))' not in rel:
+    elif "CODE=$((BASE + LETTER))" not in rel:
         bad("G6 the BASE+LETTER derivation is missing")
     elif '[ "$CODE" -eq 30500 ]' not in rel:
         bad("G6 the 30500 pin is missing")
@@ -280,7 +381,9 @@ def main():
     print("── v3.5.0 analyzer + packaging gate ──")
     gate_dart()
     gate_unused_imports()
+    gate_java_symbols()
     gate_lab_sources()
+    gate_lab_compile_closure()
     gate_atlas()
     gate_release_ladder()
     print("v350 gate: %d checks, %d failed" % (checks, len(problems)))

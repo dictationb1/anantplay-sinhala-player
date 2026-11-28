@@ -302,39 +302,30 @@ public class MainActivity extends FlutterActivity {
     // `onboardingStageQuery` lane so a route change can never resurrect a stale
     // slide. Pure Java (no android.* types) so the lab compiles and drives it.
 
-    /** The last slide the LIVE wizard reported showing (clamped 0..5). */
-    private static volatile int onboardingStageLive = 0;
-    /** True once a wizard has mirrored a slide in this process. */
-    private static volatile boolean onboardingStageKnown = false;
+    // The state itself lives in OnboardingStage (pure Java, zero android.*
+    // types) so the SAME code the device runs is compiled and driven by the
+    // lab — these three are the android-facing plumbing only.
 
     /** Clamp a caller-supplied stage into the six-slide range. */
-    static int clampStage(int stage) { return stage < 0 ? 0 : (stage > 5 ? 5 : stage); }
+    static int clampStage(int stage) { return OnboardingStage.clamp(stage); }
 
     /**
      * Record the slide the wizard is showing (the ONE in-memory authority the
      * resume lanes read). Returns the clamped value that was recorded.
      */
-    static int noteOnboardingStage(int stage) {
-        onboardingStageLive = clampStage(stage);
-        onboardingStageKnown = true;
-        return onboardingStageLive;
-    }
+    static int noteOnboardingStage(int stage) { return OnboardingStage.note(stage); }
 
     /** True once this process's wizard mirrored a slide. */
-    static boolean onboardingStageKnown() { return onboardingStageKnown; }
+    static boolean onboardingStageKnown() { return OnboardingStage.known(); }
 
     /**
-     * The stage the shell must resume on. Precedence:
-     * <ol>
-     *   <li>the wizard's live report (same process — always the freshest);</li>
-     *   <li>the persisted {@code K_ONBOARDING_STAGE} (cold start);</li>
-     *   <li>0 — a genuine fresh install with nothing persisted yet.</li>
-     * </ol>
-     * Never a blind zero: a null/absent snapshot can only reach case 3.
+     * The stage the shell must resume on. Precedence: the wizard's live report
+     * (same process — always the freshest), the persisted
+     * {@code K_ONBOARDING_STAGE} (cold start), then 0 (a genuine fresh install
+     * with nothing persisted yet). Never a blind zero.
      */
     static int resumeOnboardingStage(Integer persisted) {
-        if (onboardingStageKnown) return clampStage(onboardingStageLive);
-        return persisted == null ? 0 : clampStage(persisted);
+        return OnboardingStage.resume(persisted);
     }
 
     /**

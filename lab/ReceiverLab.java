@@ -7240,17 +7240,36 @@ public class ReceiverLab {
                 n == null ? "missing" : (n.pass ? "PASS " : "FAIL ") + n.detail);
         }
         // v3.5.0 — TRAP #1 root fix, proven on the pure-Java authority:
+        // The authority is OnboardingStage (pure Java — MainActivity itself
+        // cannot compile in this lab), so the SAME code the device runs is
+        // what these assertions drive.
+        OnboardingStage.resetForTest();
         check("v350 onboard: the stage authority clamps + never blindly resets",
-            MainActivity.clampStage(-3) == 0 && MainActivity.clampStage(9) == 5
-                && MainActivity.clampStage(3) == 3,
-            "clamp(-3/9/3) = " + MainActivity.clampStage(-3) + "/"
-                + MainActivity.clampStage(9) + "/" + MainActivity.clampStage(3));
-        int mirrored = MainActivity.noteOnboardingStage(4);
+            OnboardingStage.clamp(-3) == 0 && OnboardingStage.clamp(9) == 5
+                && OnboardingStage.clamp(3) == 3,
+            "clamp(-3/9/3) = " + OnboardingStage.clamp(-3) + "/"
+                + OnboardingStage.clamp(9) + "/" + OnboardingStage.clamp(3));
+        check("v350 onboard: a COLD start with nothing persisted is the only zero",
+            OnboardingStage.resume(null) == 0 && OnboardingStage.resume(3) == 3
+                && !OnboardingStage.known(),
+            "resume(null/3) = " + OnboardingStage.resume(null) + "/"
+                + OnboardingStage.resume(3));
+        int mirrored = OnboardingStage.note(4);
         check("v350 onboard: the live wizard report wins the resume authority",
-            mirrored == 4 && MainActivity.onboardingStageKnown()
-                && MainActivity.resumeOnboardingStage(0) == 4,
+            mirrored == 4 && OnboardingStage.known()
+                && OnboardingStage.resume(0) == 4,
             "note(4)=" + mirrored + " resume(persisted 0)="
-                + MainActivity.resumeOnboardingStage(0));
+                + OnboardingStage.resume(0));
+        check("v350 onboard: a stale persisted 0 can never resurrect Slide 1",
+            OnboardingStage.resume(0) == 4 && OnboardingStage.resume(null) == 4,
+            "mid-wizard resume stays on the reported slide");
+        // and MainActivity must DELEGATE (one authority, never a second copy)
+        String mainSrc = readRepoFile("src/lk/techworld/anantplay/sicast/MainActivity.java");
+        check("v350 onboard: MainActivity delegates to the one authority",
+            mainSrc.contains("return OnboardingStage.resume(persisted);")
+                && mainSrc.contains("return OnboardingStage.note(stage);")
+                && mainSrc.contains("return OnboardingStage.clamp(stage);"),
+            "clamp/note/resume all delegate to OnboardingStage");
         // v3.5.0 — TRAP #3, proven live: a search page is refused, a watch page is not.
         check("v350 rail: the stray ▶ is suppressed on search/portal pages only",
             PageSurface.isSearchOrPortal("https://www.google.com/search?q=movie")

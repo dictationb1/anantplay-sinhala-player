@@ -131,9 +131,12 @@ public final class CronetBridge {
     private static void waitForTask(Object task) throws Exception {
         if (task == null) return;
         Class<?> taskCls = Class.forName("com.google.android.gms.tasks.Task");
+        // `Tasks` is reached reflectively — the Java compiler cannot know a
+        // `Class` has getMethod, so the handle stays a plain Object.
         Object tasks = Class.forName("com.google.android.gms.tasks.Tasks");
-        tasks.getMethod("await", taskCls, long.class, java.util.concurrent.TimeUnit.class)
-                .invoke(null, task, 8L, java.util.concurrent.TimeUnit.SECONDS);
+        tasks.getClass()
+                .getMethod("await", taskCls, long.class, java.util.concurrent.TimeUnit.class)
+                .invoke(tasks, task, 8L, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     /**

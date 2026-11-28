@@ -312,7 +312,7 @@ void main() {
     expect(g.contains('org.jellyfin.media3:media3-ffmpeg-decoder'), isTrue);
     final c = repo('src/lk/techworld/anantplay/sicast/CronetBridge.java');
     expect(c.contains('CronetProviderInstaller'), isTrue);
-    expect(c.contains('CronetDataSource$Factory'), isTrue);
+    expect(c.contains(r'CronetDataSource$Factory'), isTrue);
     final pa = repo('src/lk/techworld/anantplay/sicast/PlayActivity.java');
     expect(pa.contains('prepareNetworkEngine()'), isTrue);
     expect(pa.contains('cronetFactoryOrNull()'), isTrue);
