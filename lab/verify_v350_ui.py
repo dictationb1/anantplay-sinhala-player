@@ -362,6 +362,51 @@ def gate_atlas():
         ok("all %d source paths DeepProbe reads are covered by atlasTrees" % len(paths))
 
 
+def gate_probe_denominators():
+    """G7 — ONE probe total, everywhere.
+
+    The v3.5.0 matrix grew 84 -> 90 native (Domain N), so the Dart layer starts at
+    91 and the merged total is 104. Fifteen places named the old number (a
+    visible HelpScreen caption, the progress bar divisor, a widget-test golden
+    string, four suites' expectations). This asserts the CURRENT arithmetic on
+    every surface that can be statically read, and the ABSENCE of the stale
+    ones in UI-visible text.
+    """
+    print("G7 — the probe denominators agree (90 native + 14 Dart = 104)")
+    helper = read("ui", "lib", "anantplay", "help_screen.dart")
+    deep = read("ui", "lib", "anantplay", "deep_troubleshooter.dart")
+    probe = read("src", "lk", "techworld", "anantplay", "sicast", "DeepProbe.java")
+    build = read(".github", "workflows", "build-apk.yml")
+    hits = 0
+
+    def needs(cond, msg):
+        nonlocal hits
+        if not cond:
+            hits += 1
+            bad("G7 " + msg)
+
+    needs("static const int firstId = 91;" in deep,
+         "deep_troubleshooter.firstId must be 91 (Domain N owns 85..90)")
+    needs("1..104 (90 native + 14 Dart)" in deep,
+         "deep_troubleshooter must state 1..104 (90 native + 14 Dart)")
+    needs("Running 104 deep feature probes… $_done/104" in helper,
+         "the HelpScreen progress title must render /104")
+    needs("(_done / 104)" in helper, "the progress bar divisor must be 104")
+    needs("90 native + 14 Dart-layer probes" in helper,
+         "the caption must state 90 native + 14 Dart-layer probes")
+    for stale in ("84 native", "1..98", "(_done / 98)", "/98 deep",
+                  "_done/98", "84 live probes"):
+        needs(stale not in helper, "help_screen.dart still carries `%s`" % stale)
+        needs(stale not in deep, "deep_troubleshooter.dart still carries `%s`" % stale)
+    # the CI wiring: 90 native, 104 merged, Domain-N gate 85..90
+    needs('"N"' in probe, "DeepProbe must carry the N domain")
+    needs("for p in 85 86 87 88 89 90" in build,
+         "the emulator job must gate Domain N on 85..90")
+    needs("104" in build, "build-apk.yml must name the 104 merged total")
+    if not hits:
+        ok("one total everywhere: 90 native + 14 Dart = 104, zero stale denominators")
+
+
 def gate_release_ladder():
     print("G6 — the release ladder identity")
     rel = read(".github", "workflows", "release-apk.yml")
@@ -385,6 +430,7 @@ def main():
     gate_lab_sources()
     gate_lab_compile_closure()
     gate_atlas()
+    gate_probe_denominators()
     gate_release_ladder()
     print("v350 gate: %d checks, %d failed" % (checks, len(problems)))
     if problems:

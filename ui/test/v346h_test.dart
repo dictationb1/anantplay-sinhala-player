@@ -18,7 +18,7 @@
 //     (isNewerVersion truth table; the installed identity never gates on
 //     itself)
 //   · the 14-audit Dart layer of the 87-probe Debug Engine (H1..H14,
-//     ids 85–98, after the v3.4.6.i Domain I (65–73), the v3.4.6.k Domain K
+//     ids 91–104, after the v3.4.6.i Domain I (65–73), the v3.4.6.k Domain K,
 //     (74–78) and the v3.4.6.m Domain M (79–84))
 import 'dart:io' show File;
 
@@ -351,12 +351,14 @@ void main() {
     });
   });
 
-  group('v3.4.6.h the 98-probe Debug Engine (Dart layer H1..H14, ids 85–98)', () {
+  // v3.5.0 — the Dart layer starts at firstId = 91 (Domain N owns 85..90), so
+  // its 14 audits are ids 91..104 of the merged 104.
+  group('v3.4.6.h the Debug Engine (Dart layer H1..H14, ids 91–104)', () {
     test('the Dart layer runs EXACTLY 14 audits with unique sequential ids', () async {
       final scope = AppStateNotifier();
       final out = await DartLayerAuditor.run(scope).timeout(
           const Duration(seconds: 60), onTimeout: () => <DeepOutcome>[]);
-      expect(out.length, 14, reason: 'H1..H14 (ids 85–98)');
+      expect(out.length, 14, reason: 'H1..H14 (ids 91–104)');
       final ids = out.map((o) => o.id).toSet();
       expect(ids.length, 14, reason: 'zero duplicate ids');
       expect(ids.reduce((a, b) => a < b ? a : b), 85);

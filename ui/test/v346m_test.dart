@@ -35,7 +35,8 @@
 //   9. THE BROWSER FLOATING ▶: the video-detected/video-clear shell rail and
 //      the 52dp pulsing frosted play overlay.
 //  10. THE HONEST PROBES: PrivacyScrubber's technical-term whitelist, the
-//      six Domain M probes, and the 98-probe merged counter.
+//      six Domain M probes, and the merged counter (104 since v3.5.0 added
+//      Domain N's six native probes).
 import 'dart:io' show File;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -161,11 +162,15 @@ void main() {
     test('the Dart shell reads the native route + never resets the stage on '
         'pre-hydration defaults', () {
       expect(shell.contains('platformDispatcher.defaultRouteName'), isTrue);
-      expect(shell.contains('_initialOnboardingStage'), isTrue);
-      expect(shell.contains('legacyFinish ? 0 : _initialOnboardingStage'),
-          isTrue);
-      expect(shell.contains('!state.settings.onboardingCurrent && '
-          'state.hydrated'), isTrue);
+      // v3.5.0 — TRAP #1: the shell decides on the ROUTE OUTCOME through the
+      // one pure parser, and the `legacyFinish ? 0 : …` branch that rewrote a
+      // live wizard's stage to 0 is GONE (this test used to REQUIRE that
+      // expression, i.e. it locked the bug in).
+      expect(shell.contains('_parseOnboardingStage(_initialRoute)'), isTrue);
+      expect(shell.contains('legacyFinish ? 0'), isFalse,
+          reason: 'the version==1 -> Slide 1 reset path is deleted');
+      expect(shell.contains('if (!state.hydrated) return;'), isTrue);
+      expect(shell.contains('_onboardingMounted'), isTrue);
     });
   });
 
@@ -377,16 +382,20 @@ void main() {
       expect(deep.contains('"M"'), isTrue);
     });
 
-    test('the Dart counter matches the 98-probe merged matrix', () {
+    test('the Dart counter matches the 104-probe merged matrix', () {
+      // v3.5.0 — Domain N adds six native probes (85..90), so the Dart layer
+      // starts at 91 and the merged matrix is 90 native + 14 Dart = 104.
       final deep = repo('ui/lib/anantplay/deep_troubleshooter.dart');
-      expect(deep.contains('static const int firstId = 85;'), isTrue);
-      expect(deep.contains('1..98 (84 native + 14 Dart)'), isTrue);
+      expect(deep.contains('static const int firstId = 91;'), isTrue);
+      expect(deep.contains('1..104 (90 native + 14 Dart)'), isTrue);
       expect(deep.contains("DeepDomain('M', 'Silent Glass Player Fixes')"),
           isTrue);
+      expect(deep.contains("DeepDomain('N',"), isTrue,
+          reason: 'Domain N is the v3.5.0 deep-optimization tier');
       final help = repo('ui/lib/anantplay/help_screen.dart');
-      expect(help.contains(r'… $_done/98'), isTrue,
-          reason: 'the counter format carries the exact 98 total');
-      expect(help.contains('98 deep feature probes'), isTrue);
+      expect(help.contains(r'… $_done/104'), isTrue,
+          reason: 'the counter format carries the exact 104 total');
+      expect(help.contains('104 deep feature probes'), isTrue);
     });
   });
 

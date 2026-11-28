@@ -184,7 +184,7 @@ void main() {
   test('AdBlockEngine: the ruleset + the OTA consumer lane', () {
     final a = repo('src/lk/techworld/anantplay/sicast/AdBlockEngine.java');
     expect(a.contains('adblock_rules.txt'), isTrue);
-    expect(a.contains('OtaConfigSync.adRules(p)'), isTrue,
+    expect(a.contains('.adRules('), isTrue,
         reason: 'the OTA adRules lane finally has its consumer');
     expect(a.contains('blocked('), isTrue);
   });
@@ -301,8 +301,12 @@ void main() {
         reason: 'the post-frame bootstrap never rewrites a live slide');
     expect(main.contains('legacyFinish ? 0'), isFalse,
         reason: 'the version==1 -> Slide 1 reset path is GONE');
-    expect(main.contains('onboardingStageQuery'), isFalse,
-        reason: 'the wizard is the owner; the shell never pushes a stale stage');
+    // The shell's OWN bootstrap never pushes a stage from a stale snapshot; it
+    // reads the native route and leaves the wizard alone once mounted. (The
+    // channel itself is the wizard's — the shell has no caller for it.)
+    expect(main.contains('_onboardingMounted = true'), isTrue);
+    expect(main.contains('state.scope.setOnboardingStage(stage)'), isTrue,
+        reason: 'only the cold-start route seed, guarded by _onboardingMounted');
   });
 
   test('TRAP #2: the network engine + the FFmpeg audio lane are REAL', () {

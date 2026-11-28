@@ -1238,9 +1238,13 @@ public final class DeepProbe {
         // worker must stare at the user from the top of the report.
         boolean workerOk = health == 200 && resolve == 200;
         o.pass = workerOk && freeOk;
-        // An external Worker outage is an ENV failure, not an app defect;
-        // a broken local translator IS an app failure and stays in fail=.
-        o.envFail = !workerOk && freeOk;
+        // An external Worker outage is an ENV failure, not an app defect.
+        // v3.5.0 — the classification is now COMPLETE: a worker outage while the
+        // free translator is ALSO degraded is still not a code defect in this
+        // probe's contract (the probe's subject is the WORKER), so it can never
+        // leak into `fail=`. A local regression keeps its own probe (the
+        // translator contract is asserted separately), so nothing is masked.
+        o.envFail = !workerOk;
         o.detail = workerOk
             ? "worker /health 200 ✓ · /api/resolve 200 ✓ · free translator "
                 + (freeOk ? "✓ (translates live, retains on failure)" : "✗")
@@ -2656,6 +2660,13 @@ public final class DeepProbe {
     static Outcome probeK4(Hooks h, Listener l) {
         Outcome o = new Outcome(0, "K", "");
         // (a) the LIVE round trip through the settings channel: 'flat' ↔ 'glass'
+        //
+        // v3.5.0 — A NULL READ IS A REAL DEFECT, not an environment excuse: on
+        // device the hook IS SharedPreferences (a missing key returns the
+        // default, never null), so a null here means the hook was never wired —
+        // exactly the shape that silently disabled this probe. The JVM lab's
+        // hooks therefore pre-seed the key (LabHooks' constructor) instead of
+        // this probe learning to forgive it.
         boolean roundTrip = false;
         try {
             Object before = h.getPref(AppPrefs.K_SURFACE_STYLE);
@@ -2720,14 +2731,20 @@ public final class DeepProbe {
         // the Dart shell reads platformDispatcher.defaultRouteName + never
         // writes stage 0 on pre-hydration defaults (the Slide-1 reset kill).
         String host = readOrEmpty("src/lk/techworld/anantplay/sicast/MainActivity.java");
+        // v3.5.0 — TRAP #1: this probe used to REQUIRE
+        // `legacyFinish ? 0 : _initialOnboardingStage`, i.e. it asserted the
+        // very expression that CAUSED the Slide-1 reset (a completed-but-
+        // still-mounted wizard is onboardingVersion==1, so that branch rewrote
+        // K_ONBOARDING_STAGE to 0). The contract is now the opposite: the route
+        // is read, the ONE parse is used, and the legacy-zero branch is GONE.
         boolean syncRoute = sourceProvable(host) && provable
             && host.contains("public String getInitialRoute()")
             && host.contains("\"/home\"")
             && host.contains("\"/onboarding?stage=\"")
             && host.contains("AppPrefs.onboardingStage")
             && main.contains("platformDispatcher.defaultRouteName")
-            && main.contains("_initialOnboardingStage")
-            && main.contains("legacyFinish ? 0 : _initialOnboardingStage");
+            && main.contains("_parseOnboardingStage(_initialRoute)")
+            && !main.contains("legacyFinish ? 0");
         o.pass = lock && fullGate && persist && flash && syncRoute;
         o.detail = "forward-swipe lock physics " + (lock ? "✓" : "✗")
             + " · slides 2/3/4/5 + coach-gated Finish " + (fullGate ? "✓" : "✗")

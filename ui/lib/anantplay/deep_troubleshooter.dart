@@ -1,11 +1,12 @@
 // AnantPlay Sinhala Player v3.4.6.g — THE HONEST TWO-LAYER DEEP TROUBLESHOOTER.
 //
-// Layer 2 (native, DeepProbe.java): 84 live probes across the 10 domains
+// Layer 2 (native, DeepProbe.java): 90 live probes across the 11 domains
 // (A Auto-Updater Law · B Home & Cast · C Settings & Customizations ·
 // D Browser · E Cinema Player & Subtitles · F Permissions & Privacy ·
 // G the v3.4.6.g real-phone fix contracts · I the v3.4.6.i video-audit
-// contracts · K the v3.4.6.k silent-update contracts) — including the honesty
-// rebuild:
+// contracts · K the v3.4.6.k silent-update contracts · M the v3.4.6.m
+// silent-glass-player contracts · N the v3.5.0 deep-optimization contracts)
+// — including the honesty rebuild:
 // the worker probe FAILS on any non-200 HTTP code (the v3.4.6.e "HTTP 0 →
 // offline retention ✓" fake PASS), a REAL subtitle SRT → parse → ZWJ →
 // SubtitleStore end-to-end probe, and the Uncaught-crash gate (a captured

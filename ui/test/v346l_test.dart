@@ -285,9 +285,10 @@ void main() {
       expect(help.contains("replaceAll('↔', '·')"), isTrue);
     });
 
-    test('the Dart auditor registers 14 named probes (ids 85–98)', () {
+    test('the Dart auditor registers 14 named probes (ids 91–104)', () {
       final deep = repo('lib/anantplay/deep_troubleshooter.dart');
-      expect(deep.contains('static const int firstId = 85;'), isTrue);
+      // v3.5.0 — Domain N owns 85..90; the Dart layer starts at 91.
+      expect(deep.contains('static const int firstId = 91;'), isTrue);
       expect(deep.contains("'History read-back round-trip'"), isTrue,
           reason: 'probe #97 has its real name');
       expect(deep.contains("'Zero-uncaught-Flutter-error session'"), isTrue);

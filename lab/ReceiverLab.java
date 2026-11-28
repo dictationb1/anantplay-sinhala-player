@@ -4156,9 +4156,17 @@ public class ReceiverLab {
             check("v330 http403: the player builds the DataSource exactly like official AnantPlay (setUserAgent + cross-protocol redirects)",
                 stripComments(readRepoFile("src/lk/techworld/anantplay/sicast/PlayActivity.java"))
                     .contains(".setUserAgent(ua)") );
+            // v3.5.0 — the cookie layer is a ResolvingDataSource FACTORY whose
+            // first argument is the selected inner lane (classic HttpDataSource,
+            // or the real Cronet one when K_NET_ENGINE=auto resolved it), so the
+            // assertion is the TYPE + the per-request resolver, not a literal
+            // variable name.
+            String playForCookie = stripComments(readRepoFile("src/lk/techworld/anantplay/sicast/PlayActivity.java"));
             check("v330 http403: the player adds the WebView cookie PER REQUEST HOST (ResolvingDataSource)",
-                stripComments(readRepoFile("src/lk/techworld/anantplay/sicast/PlayActivity.java"))
-                    .contains("new ResolvingDataSource.Factory(http"));
+                playForCookie.contains("new ResolvingDataSource.Factory(")
+                    && playForCookie.contains("CookieManager.getInstance().getCookie(reqUrl)")
+                    && playForCookie.contains("withAdditionalHeaders(Collections.singletonMap(\"Cookie\""),
+                "the lambda resolves the cookie for the REQUEST's own host on every request");
             check("v330 http403: a 401/403/451 triggers ONE automatic recovery retry",
                 stripComments(readRepoFile("src/lk/techworld/anantplay/sicast/PlayActivity.java"))
                     .contains("StreamHttpConfig.recovery(url, httpHeaders)"));
@@ -5530,11 +5538,16 @@ public class ReceiverLab {
                 && !relYml.contains("d) LETTER=4")
                 && !relYml.contains("esac"),
             ".e … .z must derive from the letter codepoint, not a hand-written case list");
+        // v3.5.0 — the floor moved with the live tier: 3.4.6.m (30419) is the
+        // last published build, so the monotone law is asserted against THAT,
+        // while the historical .e/.f pins stay in place (a re-derivation of an
+        // old tier must still produce its original code).
         check("v346g LAW: the workflow refuses any versionCode regress below the live build",
-            relYml.contains("is not above the live 3.4.6.f (30412)")
+            relYml.contains("is not above the live 3.4.6.m (30419)")
                 && relYml.contains("3.4.6.e must derive exactly 30411")
-                && relYml.contains("3.4.6.f must derive exactly 30412"),
-            "no derived code may sit at or below 30412 (except the pinned .e/.f tiers)");
+                && relYml.contains("3.4.6.f must derive exactly 30412")
+                && relYml.contains("3.5.0 must derive exactly 30500"),
+            "no derived code may sit at or below the live 30419 (except the pinned tiers)");
         check("v350 LAW: build-apk.yml carries the 3.5.0 / 30500 lock (the shipping identity)",
         buildYml.contains("test \"$VERSION\" = \"3.5.0\"") && buildYml.contains("test \"$CODE\" = \"30500\""));
         check("v346d LAW: the lab itself proves the whole alphabet by execution (no ceiling in the lab)",
@@ -7383,6 +7396,20 @@ public class ReceiverLab {
         final java.util.Map<String, Object> prefs = new java.util.LinkedHashMap<>();
         boolean receiverRunning = false;
         boolean official = true;
+
+        /**
+         * v3.5.0 — THE HONEST HOOK SET. On device `getPref` IS SharedPreferences:
+         * a key that was never written returns the TYPED DEFAULT, never null. The
+         * lab's map has no defaults, so K4's live round trip read null on a fresh
+         * map and reported a red FAIL for a probe that is actually healthy —
+         * a lab artifact masquerading as an app defect (the K=4/5 shape). Seed
+         * the defaults a device would answer with.
+         */
+        LabHooks() {
+            prefs.put(AppPrefs.K_SURFACE_STYLE, "glass");
+            prefs.put(AppPrefs.K_THEME_MODE, AppPrefs.THEME_DARK);
+            prefs.put(AppPrefs.K_NET_ENGINE, "auto");
+        }
 
         @Override public java.util.Map<String, Object> snapshotPrefs() {
             return new java.util.LinkedHashMap<>(prefs);

@@ -515,22 +515,24 @@ void main() {
       expect(banner.contains('maxLines: 3'), isTrue);
     });
 
-    test('the deep probe denominators are honest: 84 native + 14 Dart = 98',
+    test('the deep probe denominators are honest: 90 native + 14 Dart = 104',
         () {
       final help = repo('lib/anantplay/help_screen.dart');
       final dart = repo('lib/anantplay/deep_troubleshooter.dart');
-      // Trap #2 (v3.4.6.m): the counter/bar/verdict all use the one 98
-      // total, and the native docs no longer claim the v3.4.6.i/k 64/73/78
-      // matrix.
-      expect(help.contains('_done / 98'), isTrue);
-      expect(help.contains('84 native'), isTrue);
-      expect(help.contains('ids 85–98'), isTrue);
-      expect(dart.contains('firstId = 85'), isTrue);
-      expect(dart.contains('84 live probes'), isTrue);
-      expect(dart.contains('(84 native + 14 Dart)'), isTrue);
-      expect(dart.contains('64 live probes'), isFalse);
-      expect(dart.contains('73 native'), isFalse);
-      expect(dart.contains('78 native'), isFalse);
+      // v3.5.0 — Domain N adds six native probes (85..90), so the Dart layer
+      // starts at 91 and the merged matrix is 90 + 14 = 104. The counter, the
+      // bar and the verdict all read the ONE total, and no stale 64/73/78/84/98
+      // denominator may survive anywhere.
+      // the counter string the HelpScreen actually renders
+      expect(help.contains(r'Running 104 deep feature probes… $_done/104'),
+          isTrue);
+      expect(help.contains('90 native + 14 Dart-layer probes'), isTrue);
+      expect(dart.contains('static const int firstId = 91;'), isTrue);
+      expect(dart.contains('1..104 (90 native + 14 Dart)'), isTrue);
+      for (final stale in ['firstId = 85', 'firstId = 84',
+          '1..98 (84 native + 14 Dart)', '1..98 with zero gaps']) {
+        expect(dart.contains(stale), isFalse, reason: stale + ' is dead');
+      }
     });
 
     test('the CI emulator gate requires 84 live probes (no stale 73/64/78)',
