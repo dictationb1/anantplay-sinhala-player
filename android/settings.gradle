@@ -59,12 +59,28 @@ plugins {
 //
 // pluginManagement.repositories is for PLUGINS only; project dependencies
 // (Cronet, Media3's Cronet DataSource, the FFmpeg audio decoder) resolve from
-// dependencyResolutionManagement. google() + mavenCentral() are declared there
-// with FAIL_ON_PROJECT_REPOS so the single source of truth is this block —
-// exactly the repositories the v3.4.6 Gradle host already resolved media3
-// from through its default chain, now stated explicitly.
+// dependencyResolutionManagement. google() + mavenCentral() are declared here so
+// the single source of truth is this block.
+//
+// THE MODE IS *PREFER_PROJECT*, AND THAT IS LOAD-BEARING.
+//
+// v3.5.0 first shipped PREFER_SETTINGS here and the build broke with
+//
+//     Could not find io.flutter:flutter_embedding_release:1.0.0-<engine>
+//     > Could not resolve all dependencies for ':dynamic_color:...'
+//
+// The Flutter gradle plugin adds the FLUTTER ENGINE repository
+// (storage.googleapis.com/download.flutter.io) to PROJECT repositories when
+// the plugin is applied — it cannot add it to settings. PREFER_SETTINGS makes
+// Gradle IGNORE every project repository, so the engine artifacts became
+// unresolvable and every plugin module (dynamic_color, etc.) lost its
+// compile classpath. PREFER_PROJECT keeps the settings repositories as the
+// floor while honouring hers — google() + mavenCentral() stay declared here,
+// and the engine repo the plugin installs is honoured instead of discarded.
+//
+// (FAIL_ON_PROJECT_REPOS would break the same way, for the same reason.)
 dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+    repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
     repositories {
         google()
         mavenCentral()

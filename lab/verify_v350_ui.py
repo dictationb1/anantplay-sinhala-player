@@ -472,6 +472,41 @@ def gate_test_repo_paths():
         ok("every repo('…') path in the suites resolves from ui/")
 
 
+def gate_engine_repository():
+    """G12 — the settings repositories mode must not discard Flutter's engine.
+
+    The Flutter gradle plugin installs the engine repo
+    (storage.googleapis.com/download.flutter.io) as a PROJECT repository when
+    it is applied. `PREFER_SETTINGS` and `FAIL_ON_PROJECT_REPOS` make Gradle
+    IGNORE project repositories, so the engine artifacts become unresolvable
+    and every plugin module loses its compile classpath —
+    "Could not find io.flutter:flutter_embedding_release:1.0.0-<engine>".
+    Only PREFER_PROJECT (or no mode at all) keeps that repository alive.
+    """
+    print("G12 — settings repositories keep the Flutter engine resolvable")
+    # STRIP COMMENTS FIRST: the explanation of why PREFER_SETTINGS is fatal
+    # necessarily NAMES it. Only executable Groovy may be judged.
+    settings = "\n".join(
+        ln for ln in read("android", "settings.gradle").splitlines()
+        if not ln.lstrip().startswith("//"))
+    hits = 0
+    if "PREFER_SETTINGS" in settings:
+        hits += 1
+        bad("G12 PREFER_SETTINGS discards the Flutter engine project repository")
+    if "FAIL_ON_PROJECT_REPOS" in settings:
+        hits += 1
+        bad("G12 FAIL_ON_PROJECT_REPOS discards the Flutter engine project repository")
+    if "dependencyResolutionManagement" in settings:
+        if "google()" not in settings or "mavenCentral()" not in settings:
+            hits += 1
+            bad("G12 dependencyResolutionManagement lacks google()/mavenCentral()")
+        if "PREFER_PROJECT" not in settings:
+            hits += 1
+            bad("G12 dependencyResolutionManagement must be PREFER_PROJECT")
+    if not hits:
+        ok("PREFER_PROJECT + google()/mavenCentral(): engine repo survives")
+
+
 def gate_exec_modes():
     """G11 — a file the CI EXECUTES must be committed with the exec bit.
 
@@ -558,6 +593,7 @@ def main():
     gate_probe_denominators()
     gate_test_repo_paths()
     gate_exec_modes()
+    gate_engine_repository()
     gate_attribution()
     gate_release_ladder()
     print("v350 gate: %d checks, %d failed" % (checks, len(problems)))
