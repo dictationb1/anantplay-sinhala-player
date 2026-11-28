@@ -584,6 +584,10 @@ jobs:
 
       - name: 'Build + sign the APK (Gradle host: Media3 backend + Flutter UI)'
         env:
+          # v3.5.0 — lets the failure lane publish a READABLE diagnosis as a
+          # check run (the job log and the artifact store are both unreachable
+          # from automation).
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KS_BASE64: ${{ secrets.KS_BASE64 }}
           KS_PASS: ${{ secrets.KS_PASS }}
           KS_KEYPASS: ${{ secrets.KS_KEYPASS }}
@@ -664,6 +668,12 @@ jobs:
             tail -60 /tmp/gradle.log | cut -c1-900 | while IFS= read -r line; do
               echo "::error title=gradle tail::${line}"
             done || true
+            # v3.5.0 — THE OUT-OF-BAND DIAGNOSTIC. GitHub keeps only ~10
+            # error annotations per step and silently drops the rest, and the
+            # job LOG is not reachable from automation. A dedicated CHECK RUN
+            # has a 65k-char summary field that IS reachable, so the whole
+            # diagnosis travels there (see lab/publish_gradle_diag.py).
+            python3 lab/publish_gradle_diag.py /tmp/gradle.log || true
             exit 1
           fi
           mkdir -p dist
