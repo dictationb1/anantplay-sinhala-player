@@ -535,18 +535,22 @@ void main() {
       }
     });
 
-    test('the CI emulator gate requires 84 live probes (no stale 73/64/78)',
+    test('the CI emulator gate requires 90 live probes (no stale 64/73/78/84)',
         () {
+      // v3.5.0 — Domain N adds six native probes (85..90), so the emulator
+      // floor is 90 and the merged HelpScreen total is 104. The suite's repo()
+      // is cwd-relative (cwd = ui/), so the workflow path is '../…'.
       final wk = repo('../.github/workflows/build-apk.yml');
-      expect(wk.contains('-lt 84 '), isTrue);
-      expect(wk.contains('total >= 84'), isFalse,
-          reason: 'the assert is the shell -lt 84 form, not a prose token');
-      expect(wk.contains('-lt 73'), isFalse, reason: 'stale denominator');
-      expect(wk.contains('-lt 64'), isFalse, reason: 'stale denominator');
-      expect(wk.contains('-lt 78'), isFalse, reason: 'v3.4.6.m stale denominator');
-      expect(wk.contains('84-probe'), isTrue);
-      expect(wk.contains('73-probe'), isFalse);
-      expect(wk.contains('78-probe'), isFalse);
+      expect(wk.contains('-lt 90 '), isTrue);
+      expect(wk.contains('total >= 90'), isFalse,
+          reason: 'the assert is the shell -lt 90 form, not a prose token');
+      for (final stale in ['-lt 64', '-lt 73', '-lt 78', '-lt 84']) {
+        expect(wk.contains(stale), isFalse, reason: '$stale is a stale denominator');
+      }
+      expect(wk.contains('90-probe'), isTrue);
+      for (final stale in ['64-probe', '73-probe', '78-probe', '84-probe']) {
+        expect(wk.contains(stale), isFalse, reason: '$stale is a stale label');
+      }
       // LAW #1 — the 100 MiB ceiling, never the retired 50/55 MiB tier.
       expect(wk.contains('104857600'), isTrue);
       expect(wk.contains('50 MiB'), isFalse);

@@ -17,8 +17,18 @@ import 'package:material_ui/material_ui.dart' hide Icons;
 
 import 'package:anantplay_ui/mornye_ui/widgets/mornye_bubble_slider.dart';
 
-String repo(String rel) => File(rel.startsWith('lib/') || rel.startsWith('test/')
-    ? rel : '../$rel').readAsStringSync();
+/// Resolve a repo path from the `ui/` working directory.
+///
+/// The suite runs with cwd = `ui/`, so:
+///   · 'lib/…' and 'test/…' are already right;
+///   · 'src/…', 'lab/…', 'android/…', '.github/…' need exactly ONE `../`
+///     (the repo ROOT — `../../` escapes the checkout and threw
+///     PathNotFoundException);
+///   · a caller that passes its own '../x' is left alone.
+String repo(String rel) => File(
+        rel.startsWith('lib/') || rel.startsWith('test/') || rel.startsWith('../')
+            ? rel
+            : '../$rel').readAsStringSync();
 
 // ── 1 — THE GIANT RED SLIDER OVERLAY KILL ────────────────────────────────────
 
@@ -398,7 +408,7 @@ void main() {
 
   test('TRAP #5: every path DeepProbe reads rides the APK source atlas', () {
     final probe = repo('src/lk/techworld/anantplay/sicast/DeepProbe.java');
-    final gradle = repo('../android/app/build.gradle');
+    final gradle = repo('android/app/build.gradle');
     final paths = RegExp(r'readOrEmpty\("([^"]+)"\)')
         .allMatches(probe)
         .map((m) => m.group(1)!)
@@ -428,7 +438,7 @@ void main() {
   });
 
   test('the lab javac set never compiles an ANDROID-typed source', () {
-    final sh = repo('../lab/run_lab.sh');
+    final sh = repo('lab/run_lab.sh');
     expect(sh.contains('ThermalGuard.java'), isFalse,
         reason: 'android.os.Build/PowerManager cannot compile against the stubs');
     expect(sh.contains('NetProfiles.java'), isFalse,

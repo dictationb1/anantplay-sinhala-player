@@ -427,6 +427,51 @@ def gate_probe_denominators():
         ok("one total everywhere: 90 native + 14 Dart = 104, zero stale denominators")
 
 
+def gate_test_repo_paths():
+    """G9 — every `repo('…')` literal in the Dart suites must RESOLVE.
+
+    `flutter test` runs with cwd = ui/, and each suite carries its own `repo()`
+    helper (some prepend '../', some do not). Four CI rounds were spent on
+    `PathNotFoundException: ../../lab/run_lab.sh`. This walks every literal a
+    suite passes to repo(), applies THAT suite's helper rule, and checks the
+    file exists relative to ui/.
+    """
+    print("G9 — every Dart test's repo('…') path resolves from ui/")
+    ui = os.path.join(ROOT, "ui")
+    hits = 0
+    for path in dart_files():
+        if os.sep + "test" + os.sep not in path:
+            continue
+        rel = os.path.relpath(path, ROOT)
+        src = open(path, encoding="utf-8").read()
+        m = re.search(r"^String repo\(String rel\) =>[^;]*;", src, re.M | re.S)
+        if not m:
+            continue
+        helper = m.group(0)
+        prefix = "../" if "'../$rel'" in helper.replace(" ", "") else ""
+        for lit in re.findall(r"repo\('([^']+)'\)", src):
+            if lit.startswith("../"):
+                # an explicit parent path: exactly ONE level (ui -> repo root)
+                target = os.path.normpath(os.path.join(ui, lit))
+                if lit.startswith("../../"):
+                    hits += 1
+                    bad("G9 %s: repo('%s') escapes the checkout (cwd is ui/)" % (rel, lit))
+                    continue
+            elif lit.startswith(("lib/", "test/")):
+                target = os.path.join(ui, lit)
+            else:
+                target = os.path.normpath(os.path.join(ui, prefix + lit))
+            if "run_lab.sh" in lit or "build.gradle" in lit or "build-apk" in lit \
+                    or "release-apk" in lit or lit.startswith(("src/", "lab/", "android/",
+                                                              ".github/", "docs/", "assets/")):
+                if not os.path.exists(target):
+                    hits += 1
+                    bad("G9 %s: repo('%s') does not resolve (looked for %s)"
+                        % (rel, lit, os.path.relpath(target, ROOT)))
+    if not hits:
+        ok("every repo('…') path in the suites resolves from ui/")
+
+
 def gate_release_ladder():
     print("G6 — the release ladder identity")
     rel = read(".github", "workflows", "release-apk.yml")
@@ -452,6 +497,7 @@ def main():
     gate_atlas()
     gate_lab_hook_defaults()
     gate_probe_denominators()
+    gate_test_repo_paths()
     gate_release_ladder()
     print("v350 gate: %d checks, %d failed" % (checks, len(problems)))
     if problems:
