@@ -1436,7 +1436,7 @@ public class PlayActivity extends Activity {
                                 Diag.w("yt", "re-resolve failed: " + t2);
                                 main.post(() -> {
                                     showError("YouTube stream expired and could not be re-resolved ("
-                                        + YouTubeExtractor.brief(String.valueOf(t2), 90) + ")");
+                                        + BridgeApi.brief(String.valueOf(t2), 90) + ")");
                                     updateSnapshot();
                                 });
                             }

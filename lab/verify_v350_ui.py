@@ -274,22 +274,50 @@ def package_sources():
 
 
 def gate_java_symbols():
-    """G4b — every `Type.member(` the v3.5.0 engines use really exists."""
-    print("G4b — the v3.5.0 engines only call members that exist")
+    """G4b — every `Type.member(` in the package really exists on Type.
+
+    THE SCOPE IS THE WHOLE PACKAGE, NOT JUST THE NEW ENGINES. v3.5.0 shipped
+    `YouTubeExtractor.brief(String, int)` in PlayActivity — `brief` lives on
+    BridgeApi — and :app:compileReleaseJavaWithJavac failed on that single
+    symbol. PlayActivity is not in the lab's javac set (Android-typed), so the
+    only way to see it without a JDK is this textual resolution: a `Type.member`
+    reference must name a member that exists in Type.java.
+    """
+    print("G4b — every Type.member() the package uses exists in Type.java")
     files = package_sources()
+    stripped = {k: strip_java(v) for k, v in files.items()}
     hits = 0
-    for name in NEW_ENGINES:
-        body = strip_java(files[name])
+    checked = 0
+    for name in sorted(files):
+        body = stripped[name]
         for recv, meth in sorted(set(re.findall(
-                r"\b([A-Z]\w+)\.([a-zA-Z_]\w*)\s*\(", body))):
-            if recv in JDK_TYPES or recv not in files:
+                r"(?<!new\s)\b([A-Z]\w+)\.([a-zA-Z_]\w*)\s*\(", body))):
+            if recv in JDK_TYPES or recv not in files or recv == name:
                 continue
-            if not re.search(r"\b%s\s*\(" % re.escape(meth), strip_java(files[recv])):
+            # `new Type.Listener() { … }` constructs an INNER interface/type;
+            # it is not a static member lookup. Skip those.
+            if re.search(r"\b(?:interface|class|enum)\s+%s\b" % re.escape(meth),
+                         stripped[recv]):
+                continue
+            checked += 1
+            # A DECLARATION, not a mention: the target file may itself CALL
+            # someOther.brief(…) (YouTubeExtractor does exactly that), so a
+            # bare `brief(` search passes while the member does not exist.
+            # The receiver guard (?<![\w.]) is what distinguishes
+            #   `String brief(String body, int max)`  (a declaration)
+            # from
+            #   `BridgeApi.brief(reason, 90)`         (a call).
+            decl = (r"(?<![\w.])"
+                    r"(?:(?:public|private|protected|static|final|"
+                    r"synchronized|abstract|native|transient|volatile)\s+)*"
+                    r"[\w.\[\],<>? ]+\s+" + re.escape(meth) + r"\s*\(")
+            if not re.search(decl, stripped[recv], re.M):
                 hits += 1
-                bad("G4b %s calls %s.%s() — no such member in %s.java"
+                bad("G4b %s calls %s.%s() — %s.java never DECLARES it"
                     % (name, recv, meth, recv))
     if not hits:
-        ok("every cross-class call in the %d v3.5.0 engines resolves" % len(NEW_ENGINES))
+        ok("all %d cross-class calls across %d sources resolve"
+           % (checked, len(files)))
 
 
 def lab_javac_set():
