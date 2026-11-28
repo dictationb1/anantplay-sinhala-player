@@ -637,7 +637,10 @@ jobs:
                   echo "::error title=gradle task output::${line}"
                 done || true
             fi
-            grep -nE "^e: |error:|Caused by:|Unresolved reference|Could not find|Could not resolve|Could not determine|Unsupported|requires|Execution failed|FAILURE" /tmp/gradle.log \
+            # v3.5.0 — javac writes "error:" with a LEADING SPACE and also
+            # "<path>.java:NN: error: <msg>", so an anchored ^e: misses it.
+            # These are the two patterns that actually name a broken symbol.
+            grep -nE "^e: |^  error: |\.java:[0-9]+: error: |error: |symbol:|location:|package [a-z\.]+ does not exist|Caused by:|Unresolved reference|Could not find|Could not resolve|Could not determine|Unsupported|Execution failed|FAILURE" /tmp/gradle.log \
               | head -30 | cut -c1-900 | while IFS= read -r line; do
                 echo "::error title=gradle::${line}"
               done || true

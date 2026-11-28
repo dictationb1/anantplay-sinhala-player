@@ -177,6 +177,16 @@ void main() {
         reason: 'API 26–28 stay a clean no-op');
     expect(t.contains('K_THERMAL_AUTO_PROTECT'), isTrue);
     expect(t.contains('Build.VERSION.SDK_INT < 30'), isTrue);
+    // v3.5.0 — THE DECLARATION THAT COST A CI ROUND-TRIP. This file declared
+    // `private static volatile Level level` AND `static Level level(Context c)`
+    // in the same class; Java rejects a field and a method sharing a name
+    // ("variable level is already defined"), so :app:compileReleaseJavaWithJavac
+    // failed while every text-level gate stayed green (the lab's javac set had
+    // no android.jar, so ThermalGuard was never compiled at all).
+    expect(t.contains('Level thermalLevel'), isTrue,
+        reason: 'the field is thermalLevel — `level` is the accessor');
+    expect(t.contains('volatile Level level '), isFalse,
+        reason: 'a field named `level` cannot coexist with level(Context)');
   });
 
   test('NetProfiles: the four network-class buffer profiles', () {

@@ -19,15 +19,29 @@ for tool in javac java jar; do
 done
 echo "── jdk: $(javac -version 2>&1) / $(java -version 2>&1 | head -1)"
 
-echo "── compile the lab-only android stub (SharedPreferences — never shipped, never dexed)"
-javac -encoding UTF-8 -nowarn -d lab/out/classes lab/stubs/android/content/SharedPreferences.java lab/stubs/android/content/Context.java
+echo "── compile the lab-only android stubs (never shipped, never dexed)"
+# v3.5.0 — THE STUB SET GREW BECAUSE A REAL COMPILE ERROR SLIPPED THROUGH IT.
+# ThermalGuard declared `private static volatile Level level` AND
+# `static Level level(Context)` in the same class: Java rejects that outright
+# ("variable level is already defined"), the Gradle build died at
+# :app:compileReleaseJavaWithJavac, and this lab never saw it because both new
+# Android-typed engines were deliberately left OUT of the javac set (no
+# android.jar here). NetProfiles/ThermalGuard now compile against the stubs
+# below — enough surface to type-check the SHIPPED code, no more.
+javac -encoding UTF-8 -nowarn -d lab/out/classes \
+  lab/stubs/android/content/SharedPreferences.java \
+  lab/stubs/android/content/Context.java \
+  lab/stubs/android/os/Build.java \
+  lab/stubs/android/os/PowerManager.java \
+  lab/stubs/android/net/Network.java \
+  lab/stubs/android/net/NetworkCapabilities.java \
+  lab/stubs/android/net/ConnectivityManager.java
 
-# v3.5.0 — ThermalGuard.java and NetProfiles.java are ANDROID-typed sources
-# (android.os.Build / android.os.PowerManager / android.net.NetworkCapabilities).
-# This lane has no android.jar, so they are deliberately NOT on the javac set —
-# exactly like WebBrowserView. Their behaviour is proven where it can be
-# proven without an SDK: DeepProbe N1/N2 (the shipped bytecode, on the emulator)
-# and the textual contracts asserted by ReceiverLab + the v350 Dart suite.
+# v3.5.0 — ThermalGuard.java and NetProfiles.java are ANDROID-typed sources.
+# They ARE on the javac set now, compiled against lab/stubs/android/** (the
+# member surface they actually touch). Behaviour is still proven on device by
+# DeepProbe N1/N2; the compile lane proves the part a signature mistake breaks,
+# which is exactly the field/method collision that cost a CI round-trip.
 echo "── compile the pure engines + the lab"
 javac -encoding UTF-8 -nowarn -cp lab/out/classes -d lab/out/classes \
   src/lk/techworld/anantplay/sicast/LocalNet.java \
@@ -77,6 +91,8 @@ javac -encoding UTF-8 -nowarn -cp lab/out/classes -d lab/out/classes \
   src/lk/techworld/anantplay/sicast/CronetBridge.java \
   src/lk/techworld/anantplay/sicast/PageSurface.java \
   src/lk/techworld/anantplay/sicast/OnboardingStage.java \
+  src/lk/techworld/anantplay/sicast/ThermalGuard.java \
+  src/lk/techworld/anantplay/sicast/NetProfiles.java \
   lab/ReceiverLab.java
 
 echo "── run the cast-protocol lab (GATING)"

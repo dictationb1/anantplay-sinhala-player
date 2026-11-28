@@ -37,7 +37,8 @@ final class ThermalGuard {
     private static volatile int lastStatus = Integer.MIN_VALUE;   // unknown yet
 
     /** The smoothed perf level (hysteresis lives in the consumer cadence). */
-    private static volatile Level level = Level.NORMAL;
+    private static volatile Level thermalLevel = Level.NORMAL;   // field renamed:
+    // a field named `level` may not coexist with `static Level level(Context)`
 
     /** True once the status listener registered (API 29+). */
     private static volatile boolean listening;
@@ -51,8 +52,8 @@ final class ThermalGuard {
             android.os.PowerManager.OnThermalStatusChangedListener l = new android.os.PowerManager.OnThermalStatusChangedListener() {
                 @Override public void onThermalStatusChanged(int s) {
                     lastStatus = s;
-                    level = levelFor(s, headroom(c));
-                    Diag.i("thermal", "status=" + thermalName(s) + " → level=" + level);
+                    thermalLevel = levelFor(s, headroom(c));
+                    Diag.i("thermal", "status=" + thermalName(s) + " → level=" + thermalLevel);
                 }
             };
             pm.addThermalStatusListener(Runnable::run, l);
@@ -72,11 +73,11 @@ final class ThermalGuard {
         if (Build.VERSION.SDK_INT < 29) return Level.NORMAL;   // clean no-op (26–28)
         // the headroom pre-empt: < 0.40 degrades BEFORE the OS escalates
         float hr = headroom(c);
-        if (hr >= 0f && hr < 0.40f && level == Level.NORMAL) {
-            level = Level.STEPDOWN_1;
+        if (hr >= 0f && hr < 0.40f && thermalLevel == Level.NORMAL) {
+            thermalLevel = Level.STEPDOWN_1;
             Diag.i("thermal", "headroom " + hr + " pre-empts STEPDOWN_1");
         }
-        return level;
+        return thermalLevel;
     }
 
     /** The API 30+ headroom read (-1 when unavailable → uncounted). */
@@ -121,7 +122,7 @@ final class ThermalGuard {
                 + " listening=" + listening
                 + " status=" + thermalName(lastStatus)
                 + " headroom=" + String.format(java.util.Locale.US, "%.2f", headroom(c))
-                + " level=" + level
+                + " level=" + thermalLevel
                 + " (resolution untouched unless K_THERMAL_AUTO_PROTECT)";
     }
 }

@@ -2164,7 +2164,7 @@ public final class DeepProbe {
             && t.contains("K_THERMAL_AUTO_PROTECT")
             && prefsSrc.contains("getBoolean(K_THERMAL_AUTO_PROTECT, false)")
             && play.contains("ThermalGuard.start(this)")
-            && play.contains("ThermalGuard.level()")
+            && play.contains("ThermalGuard.level(this)")
             && !play.contains("setMaxVideoSizeSd()");   // never a silent resolution drop
         o.pass = api && qualitySafe;
         o.detail = "status listener + headroom(30) + API floors " + (api ? "✓" : "✗")

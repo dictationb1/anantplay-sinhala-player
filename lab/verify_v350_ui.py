@@ -300,20 +300,37 @@ def lab_javac_set():
     return re.findall(r"(src/[\w/]+\.java)", block[:end]) + ["lab/ReceiverLab.java"]
 
 
+def lab_stub_packages():
+    """The android.* packages the lab's compile stubs provide."""
+    pkgs = set()
+    root_dir = os.path.join(ROOT, "lab", "stubs")
+    for root, _dirs, names in os.walk(root_dir):
+        for n in names:
+            if n.endswith(".java"):
+                rel = os.path.relpath(root, root_dir)
+                pkgs.add(rel.replace(os.sep, "."))
+    return pkgs
+
+
 def gate_lab_sources():
-    print("G4 — the lab javac set carries no ANDROID-typed source")
+    print("G4 — every ANDROID-typed import in the javac set has a lab stub")
     files = lab_javac_set()
+    stubbed = lab_stub_packages()
     hits = 0
+    allowed = 0
     for rel in files:
         src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
-        for m in re.finditer(
-                r"^import\s+android\.(os|net|media|app|view|widget|util)\.", src, re.M):
-            hits += 1
-            bad("G4 android-typed source in the javac set — %s: %s"
-                % (rel, m.group(0).strip().rstrip(";")))
+        for m in re.finditer(r"^import\s+(android\.[\w\.]+)\.(\w+);", src, re.M):
+            pkg = m.group(1)
+            if pkg not in stubbed:
+                hits += 1
+                bad("G4 %s imports %s.%s — no lab stub for package %s"
+                    % (rel, pkg, m.group(2), pkg))
+            else:
+                allowed += 1
     if not hits:
-        ok("the javac set is %d files; none imports android.os/net/media/app/view/"
-           "widget/util" % len(files))
+        ok("the javac set is %d files; every android.* import (%d) is stubbed "
+           "by lab/stubs/**" % (len(files), allowed))
 
 
 def gate_lab_compile_closure():
