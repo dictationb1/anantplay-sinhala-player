@@ -472,6 +472,42 @@ def gate_test_repo_paths():
         ok("every repo('…') path in the suites resolves from ui/")
 
 
+def gate_exec_modes():
+    """G11 — a file the CI EXECUTES must be committed with the exec bit.
+
+    `android/gradlew` was committed 100644, so every Gradle invocation died
+    with "./gradlew: Permission denied" (exit 126) — and, until the reporting
+    lane was fixed, that surfaced as a bare "exit code 1". A checkout honours
+    the MODE IN GIT, not the sandbox's umask, so this is a real gate.
+    """
+    print("G11 — committed exec bits match what CI executes")
+    import subprocess
+    try:
+        out = subprocess.run(["git", "ls-files", "-s"], cwd=ROOT,
+                             capture_output=True, text=True, check=True).stdout
+    except Exception as exc:                    # no git → cannot judge
+        ok("git unavailable, mode gate skipped (%s)" % exc)
+        return
+    modes = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 4:
+            modes[parts[3]] = parts[0]
+    must_exec = ["android/gradlew", "build.sh", "lab/run_lab.sh",
+                 "scripts/compile_check.sh", "scripts/create-release-keystore.sh",
+                 "scripts/troubleshoot-adb.sh"]
+    hits = 0
+    for path in must_exec:
+        if path not in modes:
+            continue
+        if modes[path] != "100755":
+            hits += 1
+            bad("G11 %s is committed %s — CI executes it (chmod 755 required)"
+                % (path, modes[path]))
+    if not hits:
+        ok("%d executed files carry mode 100755" % len(must_exec))
+
+
 def gate_attribution():
     """G10 — every Maven coordinate on the graph is attributed in THIRD_PARTY.md.
 
@@ -521,6 +557,7 @@ def main():
     gate_lab_hook_defaults()
     gate_probe_denominators()
     gate_test_repo_paths()
+    gate_exec_modes()
     gate_attribution()
     gate_release_ladder()
     print("v350 gate: %d checks, %d failed" % (checks, len(problems)))

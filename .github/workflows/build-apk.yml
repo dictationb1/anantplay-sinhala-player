@@ -602,7 +602,7 @@ jobs:
           set +e
           # --info lets Gradle relay the flutter tool's own output; without it the
           # assemble failure has no message at all.
-          ( cd android && ./gradlew assembleRelease --no-daemon --stacktrace --info $SIGN_ARGS ) > /tmp/gradle.log 2>&1
+          ( cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon --stacktrace --info $SIGN_ARGS ) > /tmp/gradle.log 2>&1
           RC=$?
           set -e
           {
@@ -961,7 +961,7 @@ jobs:
             SIGN_ARGS="-PKS_FILE=$PWD/smoke_debug.keystore -PKS_PASS=android -PKS_KEYPASS=android -PKS_ALIAS=androiddebugkey"
           fi
           set +e
-          ( cd android && ./gradlew assembleRelease --no-daemon --stacktrace \
+          ( cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon --stacktrace \
               -PsmokeAbi=x86_64 -Ptarget-platform=android-x64 $SIGN_ARGS ) > /tmp/gradle-smoke.log 2>&1
           RC=$?
           set -e

@@ -288,7 +288,7 @@ jobs:
           printf '%s' "$KS_BASE64" | base64 -d > build_release.keystore
           test -s build_release.keystore
           set +e
-          ( cd android && ./gradlew assembleRelease --no-daemon --stacktrace \
+          ( cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon --stacktrace \
               -PKS_FILE="$PWD/../build_release.keystore" -PKS_PASS="$KS_PASS" \
               -PKS_KEYPASS="${KS_KEYPASS:-$KS_PASS}" -PKS_ALIAS="${KS_ALIAS:-sicast}" ) > /tmp/gradle.log 2>&1
           RC=$?
