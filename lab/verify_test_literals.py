@@ -180,6 +180,65 @@ def main():
                     "%s:%d  expects %s .contains(%r) == %s  (file %s)"
                     % (os.path.basename(suite), ln, var, needle[:70], verdict,
                        os.path.relpath(path, ROOT)))
+    # ── the RUNTIME-VALUE class ────────────────────────────────────────────
+    # A few claims cannot be read from a source file at all — they call the
+    # engine (DartLayerAuditor.run(...)) or a widget. For those the SUITE must
+    # agree with the SOURCE CONSTANT it exercises, and that constant IS static.
+    deep = open(os.path.join(UI, "lib", "anantplay", "deep_troubleshooter.dart"),
+                encoding="utf-8").read()
+    fm = re.search(r"static const int firstId = (\d+);", deep)
+    src_first = int(fm.group(1)) if fm else None
+    for suite in dart_suites():
+        src = open(suite, encoding="utf-8").read()
+        for m in re.finditer(
+                r"expect\(\s*ids\.reduce\(\(a, b\) => a ([<>]) b \? a : b\)\s*,\s*(\d+)\s*\)",
+                src):
+            checked += 1
+            # the MINIMUM must equal firstId; the MAXIMUM must equal firstId+13
+            # (14 Dart audits, ids firstId..firstId+13) only for the min case.
+            got = int(m.group(2))
+            if m.group(1) == "<" and got != src_first:
+                failed += 1
+                problems.append("%s:%d  min Dart id is asserted %d but firstId is %d"
+                                % (os.path.basename(suite),
+                                   src.count("\n", 0, m.start()) + 1, got, src_first))
+            if m.group(1) == ">" and got != (src_first or 0) + 13:
+                failed += 1
+                problems.append("%s:%d  max Dart id is asserted %d but should be %d"
+                                % (os.path.basename(suite),
+                                   src.count("\n", 0, m.start()) + 1, got,
+                                   (src_first or 0) + 13))
+        # and the floor claim: ids.every((i) => i >= N)
+        for m in re.finditer(r"expect\(\s*ids\.every\(\(i\) => i >= (\d+)\)\s*,\s*isTrue", src):
+            checked += 1
+            if int(m.group(1)) != src_first:
+                failed += 1
+                problems.append("%s  every-id floor is %s but firstId is %s"
+                                % (os.path.basename(suite), m.group(1), src_first))
+
+    # ── the FRAME-TOTAL class ──────────────────────────────────────────────
+    # HelpScreen renders "Running <N> deep feature probes… <d>/<N>" where N is
+    # BOTH a literal (104) and, on the wire, the `total` of every progress
+    # frame. A frame carrying an older total renders 27/56 and fails the golden
+    # text. Both numbers must agree with the source.
+    helper = open(os.path.join(UI, "lib", "anantplay", "help_screen.dart"),
+                  encoding="utf-8").read()
+    # the RENDERED title only — a comment may mention older numbers
+    tm = re.search(r"'(Running (\d+) deep feature probes… \$_done/\d+)'", helper)
+    src_total = int(tm.group(2)) if tm else None
+    if src_total:
+        for suite in dart_suites():
+            src = open(suite, encoding="utf-8").read()
+            # strip // comments — a doc comment may quote an OLD frame
+            live_src = re.sub(r"//[^\n]*", "", src)
+            for m in re.finditer(r"'t':\s*'deep'[^}]*?'total':\s*(\d+)", live_src, re.S):
+                checked += 1
+                if int(m.group(1)) != src_total:
+                    failed += 1
+                    problems.append("%s  a deep progress frame carries total=%s but "
+                                    "HelpScreen renders %d"
+                                    % (os.path.basename(suite), m.group(1), src_total))
+
     for p in problems[:40]:
         print("  FALSE  " + p)
     print("assertion simulator: %d checked, %d FALSE, %d not statically resolvable"

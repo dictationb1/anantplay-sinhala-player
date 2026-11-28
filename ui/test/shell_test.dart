@@ -1008,7 +1008,7 @@ void main() {
           const StandardMethodCodec().encodeSuccessEnvelope(<String, Object>{
             't': 'deep',
             'done': done,
-            'total': 56,
+            'total': 104,
             'outcome': <String, Object>{
               'id': done, 'domain': 'A', 'name': 'probe $done',
               'pass': true, 'ms': 5, 'detail': 'ok',
@@ -1545,7 +1545,8 @@ void main() {
       await tester.pump();
 
       // Three live progress frames drive the "Running 104 deep feature probes…"
-      // counter (the frame's own `total` IS the denominator).
+      // counter (the frame's own `total` IS the denominator — it must match the
+      // 104 the HelpScreen renders, or the widget shows 27/56).
       for (final done in [1, 27, 104]) {
         await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
           'anantplay/troubleshoot/events',

@@ -361,13 +361,14 @@ void main() {
       expect(out.length, 14, reason: 'H1..H14 (ids 91–104)');
       final ids = out.map((o) => o.id).toSet();
       expect(ids.length, 14, reason: 'zero duplicate ids');
-      expect(ids.reduce((a, b) => a < b ? a : b), 85);
-      expect(ids.reduce((a, b) => a > b ? a : b), 98);
-      // v3.4.6.m — THE ID-PARITY LAW: the native layer owns 1..84 (A–G +
-      // Domain I at 65–73 + Domain K at 74–78 + the new Domain M at 79–84),
-      // so no Dart id may ever land in 1..84.
-      expect(ids.every((i) => i >= 85), isTrue,
-          reason: 'Dart ids must never collide with the native 1..84');
+      // v3.5.0 — Domain N (85..90) is native, so the Dart layer owns 91..104.
+      expect(ids.reduce((a, b) => a < b ? a : b), 91);
+      expect(ids.reduce((a, b) => a > b ? a : b), 104);
+      // THE ID-PARITY LAW: the native layer owns 1..90 (A–G + Domain I at
+      // 65–73 + Domain K at 74–78 + Domain M at 79–84 + Domain N at 85–90),
+      // so no Dart id may ever land in 1..90.
+      expect(ids.every((i) => i >= 91), isTrue,
+          reason: 'Dart ids must never collide with the native 1..90');
       // the NEW visual audits exist by name
       final names = out.map((o) => o.name).toSet();
       expect(names, contains('Light Mode visual integrity (LIVE ThemeData)'));

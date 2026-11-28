@@ -409,7 +409,7 @@ void main() {
         const StandardMethodCodec().encodeSuccessEnvelope(<String, Object>{
           't': 'deep',
           'done': 1,
-          'total': 64,
+          'total': 104,
           'outcome': <String, Object>{
             'id': 47, 'domain': 'E', 'name': 'Worker /health + /api/resolve live',
             'pass': false, 'ms': 8, 'detail': 'FAIL — Worker unreachable (HTTP 0 / HTTP 0)',
