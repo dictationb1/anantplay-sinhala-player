@@ -613,29 +613,39 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$RC" -ne 0 ]; then
-            # v3.4.6 — publish the FAILURE BLOCK first: "What went wrong",
-            # "Where/How to fix", and the root-cause frames. Those are the lines
-            # that actually explain the break; --info noise comes after them.
+            # v3.5.0 — THE REPORTING LANE MUST NEVER BE THE FAILURE. Under
+            # `set -euo pipefail`, `sed … | head -45 | cut … | while read`
+            # returns 141 (SIGPIPE): head closes the pipe, sed dies, pipefail
+            # propagates, and `set -e` kills the step BEFORE a single
+            # ::error line is printed. That is exactly what happened on the
+            # first real Gradle failure of this branch — the job showed a bare
+            # "exit code 1" and no diagnosis at all. Every publisher below is
+            # therefore (a) run with the errexit/pipefail guards lifted and
+            # (b) suffixed `|| true`.
+            set +e
+            set +o pipefail
+            echo "::error title=gradle::assembleRelease exited ${RC}"
             sed -n '/^FAILURE: Build failed/,/^\* Try:/p' /tmp/gradle.log \
               | head -45 | cut -c1-900 | while IFS= read -r line; do
                 echo "::error title=gradle failure::${line}"
-              done
-            # The tool output lands right AFTER the task header, not before the
-            # summary: dump 100 lines from "> Task :...compileFlutterBuildRelease"
-            # (or any first failing task) — that is where flutter/dart/aapt speak.
+              done || true
             TASK_LINE=$(grep -n "^> Task .*compileFlutterBuildRelease" /tmp/gradle.log | head -1 | cut -d: -f1 || true)
             [ -z "${TASK_LINE:-}" ] && TASK_LINE=$(grep -n "^> Task " /tmp/gradle.log | head -1 | cut -d: -f1 || true)
             if [ -n "${TASK_LINE:-}" ]; then
-              sed -n "${TASK_LINE},$((TASK_LINE + 100))p" /tmp/gradle.log \
+              sed -n "${TASK_LINE},$((TASK_LINE + 120))p" /tmp/gradle.log \
                 | cut -c1-900 | while IFS= read -r line; do
                   echo "::error title=gradle task output::${line}"
-                done
+                done || true
             fi
-            # then the first specific compiler/dependency diagnostics
-            grep -nE "^e: |error:|Caused by:|Unresolved reference|Could not find|Could not resolve|Could not determine|Unsupported|requires|Execution failed" /tmp/gradle.log \
-              | head -25 | cut -c1-900 | while IFS= read -r line; do
+            grep -nE "^e: |error:|Caused by:|Unresolved reference|Could not find|Could not resolve|Could not determine|Unsupported|requires|Execution failed|FAILURE" /tmp/gradle.log \
+              | head -30 | cut -c1-900 | while IFS= read -r line; do
                 echo "::error title=gradle::${line}"
-              done
+              done || true
+            # LAST RESORT: the tail is always published, so a job can never be
+            # red without a single line of explanation.
+            tail -60 /tmp/gradle.log | cut -c1-900 | while IFS= read -r line; do
+              echo "::error title=gradle tail::${line}"
+            done || true
             exit 1
           fi
           mkdir -p dist
@@ -644,6 +654,22 @@ jobs:
           echo "gradle produced: $APK_OUT"
           cp "$APK_OUT" dist/AnantPlay-Sinhala-Player.apk
           test -s dist/AnantPlay-Sinhala-Player.apk
+
+      # v3.5.0 — THE GRADLE LOG SURVIVES THE RUN. Job logs are not reachable
+      # from outside the runner (the artifact store is), so a real Gradle
+      # failure came back to the operator as a bare "Process completed with
+      # exit code 1". Publishing the log as an artifact makes every future
+      # build failure diagnosable without a re-run.
+      - name: Publish the Gradle log (always — a red build must be diagnosable)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-log
+          path: |
+            /tmp/gradle.log
+            /tmp/flutterassemble.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       # v3.4.6.c — TRAP #1: THE 16 KB ZIP PASS, THEN apksigner. AGP signs
       # during assembleRelease, but alignment REWRITES the zip and invalidates

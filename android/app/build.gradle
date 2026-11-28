@@ -80,6 +80,16 @@ def buildSourceAtlas = tasks.register("buildSourceAtlas", Sync) {
     into atlasOutDir
     atlasTrees.each { rel ->
         def node = new File(repoRootForAtlas, rel)
+        // v3.5.0 — a MISSING path must never break CONFIGURATION. This closure
+        // runs at task-registration time (not execution), so `new File` on a
+        // path that does not exist would either throw here or, worse, silently
+        // produce a from(missing) that fails the whole assemble with an
+        // unreadable "no such directory". Fail loudly but LATE, and keep the
+        // build configurable.
+        if (!node.exists()) {
+            logger.warn("buildSourceAtlas: skipping missing atlas path '" + rel + "'")
+            return
+        }
         if (node.isDirectory()) {
             from(node) { into "src-atlas/" + rel }
         } else {
@@ -343,6 +353,13 @@ dependencies {
     // 1.8.0 transitive media3 AARs must never be dexed next to libs/*.jar —
     // the duplicate-class policy below keeps ONE copy of every media3 module.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.8.0+1")
+    // v3.5.0 — THE KOTLIN RUNTIME the Cronet DataSource AAR needs. Its POM
+    // declares kotlin-stdlib 2.2.10 (a classes-only jar, no .so, ~1.7 MB) and
+    // its bytecode has Kotlin runtime call sites; without the stdlib on the
+    // runtime classpath those frames throw NoClassDefFoundError the moment the
+    // player builds the factory. Pinned to the version the AAR was compiled
+    // against so the metadata never disagrees.
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.2.10"
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

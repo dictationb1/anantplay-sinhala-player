@@ -472,6 +472,29 @@ def gate_test_repo_paths():
         ok("every repo('…') path in the suites resolves from ui/")
 
 
+def gate_attribution():
+    """G10 — every Maven coordinate on the graph is attributed in THIRD_PARTY.md.
+
+    LAW #1: the release carries full attribution for every bundled artifact. A
+    new `implementation "...:...:..."` line that nobody documents is a license
+    defect, not a paperwork one.
+    """
+    print("G10 — every Gradle dependency is attributed in THIRD_PARTY.md")
+    gradle = read("android", "app", "build.gradle")
+    third = read("THIRD_PARTY.md")
+    coords = sorted(set(re.findall(
+        r'implementation[\s(]\s*"([\w\.\-]+:[\w\.\-]+)(?::[\w\.\+\-]+)?"', gradle)))
+    # local fileTree / libs/*.jar are covered by the vendored-jar table
+    hits = 0
+    for coord in coords:
+        art = coord.split(":")[-1]
+        if art not in third:
+            hits += 1
+            bad("G10 %s has no THIRD_PARTY.md attribution" % coord)
+    if not hits:
+        ok("all %d Maven coordinates are attributed" % len(coords))
+
+
 def gate_release_ladder():
     print("G6 — the release ladder identity")
     rel = read(".github", "workflows", "release-apk.yml")
@@ -498,6 +521,7 @@ def main():
     gate_lab_hook_defaults()
     gate_probe_denominators()
     gate_test_repo_paths()
+    gate_attribution()
     gate_release_ladder()
     print("v350 gate: %d checks, %d failed" % (checks, len(problems)))
     if problems:

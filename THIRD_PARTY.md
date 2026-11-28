@@ -137,6 +137,7 @@ verification lab still compiles the shipped backend against `libs/*.jar` alone.
 | `com.google.android.gms:play-services-cronet` | `18.1.1` | **Apache-2.0** (Google Play services SDK terms) | the GMS **Cronet provider** — Chromium's network stack, HTTP/3-capable | classes only, **no `.so`** |
 | `androidx.media3:media3-datasource-cronet` | `1.11.1` | **Apache-2.0** | the Media3 `CronetDataSource` that drives that engine | classes only (version-locked to the `libs/` media3 1.11.1 jars) |
 | `org.jellyfin.media3:media3-ffmpeg-decoder` | `1.8.0+1` | **GPL-3.0** | the FFmpeg **audio** extension (AC3 / EAC3 / DTS / TrueHD / ALAC / MLP) | `libffmpegJNI.so` — **arm64-v8a only** in the release (x86_64 in the CI smoke twin) |
+| `org.jetbrains.kotlin:kotlin-stdlib` | `2.2.10` | **Apache-2.0** | the Kotlin runtime the Cronet DataSource AAR was compiled against (its declared dependency; its bytecode has Kotlin call sites) | classes only, **no `.so`** |
 
 `K_NET_ENGINE` (`Auto` / `Classic`) therefore controls something real: *Auto*
 installs the GMS Cronet provider once per process and every later playback
@@ -163,6 +164,7 @@ copy of every class.
 | Media3 / Guava (`libs/`) | Apache-2.0 |
 | Play services Cronet provider + media3 Cronet DataSource | Apache-2.0 |
 | Jellyfin media3 FFmpeg audio decoder (v3.5.0) | GPL-3.0 |
+| Kotlin standard library (v3.5.0, `kotlin-stdlib` 2.2.10) | Apache-2.0 |
 | `liquid_glass_easy` | MIT |
 | `flutter_riverpod`, `flutter_svg`, `cupertino_icons` | MIT |
 | Noto Sans Sinhala / Inter / Google Sans Flex | SIL OFL 1.1 |
