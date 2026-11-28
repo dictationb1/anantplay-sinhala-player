@@ -117,9 +117,15 @@ class DeepDomain {
     // contracts, ids 79–84: FGS kill, lock swallow, CodecPolicy + Low Data,
     // OverlayPortal bubble, Liquid Glass single-queue, browser ▶).
     DeepDomain('M', 'Silent Glass Player Fixes'),
+    // v3.5.0 — THE NATIVE Domain N (the six deep-optimization contracts, ids
+    // 85–90: thermal guard, the real Cronet/FFmpeg engine matrix, the adblock
+    // ruleset, the ref-counted freeze + search-▶ kill, the Looper/stall laws
+    // and the GPL/LGPL attribution laws). It renders with the same title the
+    // native report header prints.
+    DeepDomain('N', 'Deep Optimization & Engines'),
     // v3.4.6.h — THE LIVE DART LAYER (Layer 1 of the honest audit), ids
     // 91–104 (never colliding with native G's 57–64, the v3.4.6.i Domain I at
-    // 65–73, or the v3.4.6.m Domain M at 79–84).
+    // 65–73, the v3.4.6.m Domain M at 79–84 or the v3.5.0 Domain N at 85–90).
     DeepDomain('H', 'Live Flutter UI (Dart)'),
   ];
 

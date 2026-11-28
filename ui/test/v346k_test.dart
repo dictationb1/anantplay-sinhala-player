@@ -548,8 +548,15 @@ void main() {
         expect(wk.contains(stale), isFalse, reason: '$stale is a stale denominator');
       }
       expect(wk.contains('90-probe'), isTrue);
-      for (final stale in ['64-probe', '73-probe', '78-probe', '84-probe']) {
-        expect(wk.contains(stale), isFalse, reason: '$stale is a stale label');
+      // v3.5.0 — a bare "-probe" scan is meaningless (the per-probe table's
+      // sed captures the verdict group, and the prose legitimately says
+      // "90-probe"), so this asserts the ONE current label and the ABSENCE of
+      // the OLD numbered labels, each of which is a complete literal here.
+      expect(wk.contains('LIVE 90-probe deep probe'), isTrue,
+          reason: 'the job summary names the 90-probe matrix');
+      for (final stale in ['LIVE 64-probe deep probe', 'LIVE 73-probe deep probe',
+          'LIVE 78-probe deep probe', 'LIVE 84-probe deep probe']) {
+        expect(wk.contains(stale), isFalse, reason: '$stale is stale');
       }
       // LAW #1 — the 100 MiB ceiling, never the retired 50/55 MiB tier.
       expect(wk.contains('104857600'), isTrue);

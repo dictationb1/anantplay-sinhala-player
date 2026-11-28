@@ -439,12 +439,19 @@ void main() {
 
   test('the lab javac set never compiles an ANDROID-typed source', () {
     final sh = repo('lab/run_lab.sh');
-    expect(sh.contains('ThermalGuard.java'), isFalse,
+    // Assert against the ACTUAL javac argument list, not the whole file: a
+    // comment is ALLOWED to explain the exclusion (and does), so a
+    // `contains('ThermalGuard.java')` check would fail on the explanation.
+    final javac = sh.substring(sh.indexOf('javac -encoding UTF-8 -nowarn -cp lab/out/classes'));
+    final argList = javac.substring(0, javac.indexOf('lab/ReceiverLab.java'));
+    expect(argList.contains('ThermalGuard.java'), isFalse,
         reason: 'android.os.Build/PowerManager cannot compile against the stubs');
-    expect(sh.contains('NetProfiles.java'), isFalse,
+    expect(argList.contains('NetProfiles.java'), isFalse,
         reason: 'android.net.NetworkCapabilities cannot compile against the stubs');
-    expect(sh.contains('CronetBridge.java'), isTrue,
+    expect(argList.contains('CronetBridge.java'), isTrue,
         reason: 'the bridge is 100% reflective and MUST be lab-compiled');
+    expect(argList.contains('OnboardingStage.java'), isTrue,
+        reason: 'the stage authority is pure Java and MUST be lab-compiled');
     final cb = repo('src/lk/techworld/anantplay/sicast/CronetBridge.java');
     expect(cb.contains('android.content.Context.class'), isFalse,
         reason: 'even the source must not SPELL an android type');

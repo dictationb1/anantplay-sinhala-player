@@ -123,6 +123,17 @@ if ! python3 lab/verify_v350_ui.py >> lab/out/lab.txt 2>&1; then
   exit 1
 fi
 
+# v3.5.0 — THE ASSERTION SIMULATOR. Every `expect(<file>.contains('LITERAL'),
+# isTrue|isFalse)` in the Dart suites is a claim about a file in THIS repo.
+# Five CI rounds were spent on literals that were not there (a stale 84, a
+# deleted expression, a `../../` path, a name that lives only in a comment).
+# This evaluates every statically resolvable claim exactly as Dart would.
+if ! python3 lab/verify_test_literals.py >> lab/out/lab.txt 2>&1; then
+  cat lab/out/lab.txt
+  echo "LAB FAILED: Dart assertion literals do not match the sources" >&2
+  exit 1
+fi
+
 # ─────────────────────────────────────────────────────────────────────────────
 # v3.4.6.d — THE FLUTTER-BRIDGE WIRING GATE (eighth gating auditor)
 #

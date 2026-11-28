@@ -233,6 +233,8 @@ jobs:
           echo "version ladder: 3.5.0 -> 30500"
           echo "--- the analyzer-shaped + atlas-coverage gate (v3.5.0) ---"
           python3 lab/verify_v350_ui.py | tail -3
+          echo "--- every Dart assertion literal resolves against the sources ---"
+          python3 lab/verify_test_literals.py | tail -2
 
       - name: Compile the engines + run the cast-protocol lab (mandatory)
         run: |
@@ -1079,7 +1081,7 @@ jobs:
             echo '── 7/9 print EVERY live on-emulator probe outcome into the job summary ──'
             { echo '### Android 36 KVM emulator — LIVE 90-probe deep probe (real Android OS)'; echo ''; echo '| # | verdict | probe | ms | detail |'; echo '| --- | --- | --- | --- | --- |'; sed -n 's/.*PROBE \([0-9]*\) \(.*\) -> \(PASS\|FAIL\) (\([0-9]*\) ms) \(.*\)/| \1 | \3 | \2 | \4 | \5 |/p' /tmp/deeplines.txt; echo ''; echo '```'; grep -E 'DEEP_PROBE_SUMMARY|DEEP_PROBE_DOMAINS|DEEP_PROBE_DONE|CLIPBOARD_WRITE_FAILED|REPORT_BUILD_FAILED' /tmp/deeplines.txt || echo '(no summary line captured)'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             echo '── 8/9 validate the summary line (every line is its own shell) ──'
-            if ! grep -q 'DEEP_PROBE_SUMMARY' /tmp/deeplines.txt; then echo '::error title=deep-probe::DEEP_PROBE_SUMMARY never appeared in AnantPlayCI logcat within 45 s — the in-app 64-probe self-test did not run'; { echo '### deep-probe FAIL: no DEEP_PROBE_SUMMARY'; echo '```'; tail -80 /tmp/deeplines.txt; echo '```'; echo '#### crash buffer'; echo '```'; adb logcat -d -b crash 2>&1 | tail -120; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
+            if ! grep -q 'DEEP_PROBE_SUMMARY' /tmp/deeplines.txt; then echo '::error title=deep-probe::DEEP_PROBE_SUMMARY never appeared in AnantPlayCI logcat within 45 s — the in-app 90-probe self-test did not run'; { echo '### deep-probe FAIL: no DEEP_PROBE_SUMMARY'; echo '```'; tail -80 /tmp/deeplines.txt; echo '```'; echo '#### crash buffer'; echo '```'; adb logcat -d -b crash 2>&1 | tail -120; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
             tr -d '\r' < /tmp/deeplines.txt | grep 'DEEP_PROBE_SUMMARY' | tail -1 > /tmp/summary.txt
             cat /tmp/summary.txt
             # v3.4.6.f — token-boundary parses: a bare `fail=` grep would also
