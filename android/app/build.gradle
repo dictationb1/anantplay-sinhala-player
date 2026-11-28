@@ -62,9 +62,15 @@ def dropAbis = ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"].findAll { it != kee
 // only ui/lib + src + AndroidManifest.xml, so build.sh, the two
 // workflows and docs/ota/manifest.json read as "" on-device). Every
 // path DeepProbe reads by source must ride the atlas.
+// v3.5.0 — TRAP #5: LICENSE, android/app/build.gradle and the Mornye NOTICE
+// were read by the new Domain-N probes (N2's engine declarations + N6's
+// attribution laws) but were NOT in the atlas, so on the hosted emulator those
+// three reads returned "" and the probes failed for a PACKAGING reason.
 def atlasTrees = ["ui/lib", "src", "AndroidManifest.xml",
                   "build.sh", "lab/verify_apk_launch_integrity.py",
-                  "docs/ota/manifest.json"]
+                  "docs/ota/manifest.json",
+                  "LICENSE", "android/app/build.gradle",
+                  "ui/assets/mornye/NOTICE"]
 def atlasOutDir = new File(project.layout.buildDirectory.get().asFile, "generated/sourceAtlas")
 def repoRootForAtlas = project.rootProject.projectDir.parentFile
 

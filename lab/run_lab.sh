@@ -22,6 +22,12 @@ echo "── jdk: $(javac -version 2>&1) / $(java -version 2>&1 | head -1)"
 echo "── compile the lab-only android stub (SharedPreferences — never shipped, never dexed)"
 javac -encoding UTF-8 -nowarn -d lab/out/classes lab/stubs/android/content/SharedPreferences.java lab/stubs/android/content/Context.java
 
+# v3.5.0 — ThermalGuard.java and NetProfiles.java are ANDROID-typed sources
+# (android.os.Build / android.os.PowerManager / android.net.NetworkCapabilities).
+# This lane has no android.jar, so they are deliberately NOT on the javac set —
+# exactly like WebBrowserView. Their behaviour is proven where it can be
+# proven without an SDK: DeepProbe N1/N2 (the shipped bytecode, on the emulator)
+# and the textual contracts asserted by ReceiverLab + the v350 Dart suite.
 echo "── compile the pure engines + the lab"
 javac -encoding UTF-8 -nowarn -cp lab/out/classes -d lab/out/classes \
   src/lk/techworld/anantplay/sicast/LocalNet.java \
@@ -70,8 +76,6 @@ javac -encoding UTF-8 -nowarn -cp lab/out/classes -d lab/out/classes \
   src/lk/techworld/anantplay/sicast/YouTubeExtractor.java \
   src/lk/techworld/anantplay/sicast/CronetBridge.java \
   src/lk/techworld/anantplay/sicast/PageSurface.java \
-  src/lk/techworld/anantplay/sicast/ThermalGuard.java \
-  src/lk/techworld/anantplay/sicast/NetProfiles.java \
   lab/ReceiverLab.java
 
 echo "── run the cast-protocol lab (GATING)"
@@ -102,6 +106,19 @@ fi
 if ! python3 lab/verify_v345_ui.py >> lab/out/lab.txt 2>&1; then
   cat lab/out/lab.txt
   echo "LAB FAILED: v3.4.6 Mornye Flutter UI/updater audit" >&2
+  exit 1
+fi
+
+# v3.5.0 — THE ANALYZER-SHAPED GATE. Four `flutter analyze` errors and three
+# `javac` errors cost a full CI round-trip on the first v3.5.0 run; none of them
+# is visible to a brace check. This auditor reproduces those classes statically
+# (call-expr-in-callback-slot, bad `$` interpolation, unused private member, an
+# ANDROID-typed source in the pure-Java javac set) and adds the two packaging
+# checks only a DEVICE run would otherwise catch (a DeepProbe-read path that is
+# not in the APK source atlas, and the release-ladder identity).
+if ! python3 lab/verify_v350_ui.py >> lab/out/lab.txt 2>&1; then
+  cat lab/out/lab.txt
+  echo "LAB FAILED: v3.5.0 analyzer/packaging gate" >&2
   exit 1
 fi
 

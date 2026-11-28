@@ -76,13 +76,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   // v3.4.6.d — per-slide demo replay counters (tap the hero = replay demo).
   int _demoReplay = 0;
 
-  /// The persisted stage → the controller's page. v3.5.0 — TRAP #1: the
-  /// wizard is the STAGE OWNER. Every slide it shows is mirrored to the native
-  /// authority (which commits it synchronously), and the shell re-reads that
-  /// authority on every resume — so a route resume, a process recreate or a
-  /// Settings round-trip can never resurrect a stale Slide 1.
-  int get _persistedStage =>
-      AppState.of(context).settings.onboardingStage.clamp(0, 5);
+  // v3.5.0 — TRAP #1: the wizard is the STAGE OWNER. Every slide it shows is
+  // mirrored to the native authority (which commits it synchronously), and the
+  // shell re-reads that authority on every resume — so a route resume, a
+  // process recreate or a Settings round-trip can never resurrect a stale
+  // Slide 1. (The read side is `_page`, seeded from the persisted stage once;
+  // there is deliberately no cached persisted-stage getter to drift.)
 
   @override
   void initState() {

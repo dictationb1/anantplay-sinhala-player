@@ -231,6 +231,8 @@ jobs:
           grep -q '\[ "$CODE" -eq 30500 \]' .github/workflows/release-apk.yml
           if grep -q 'MAJOR \* 1000000' .github/workflows/release-apk.yml; then echo "::error::the 1e6 version lane is back (3.5.0 would derive 3050000)"; exit 1; fi
           echo "version ladder: 3.5.0 -> 30500"
+          echo "--- the analyzer-shaped + atlas-coverage gate (v3.5.0) ---"
+          python3 lab/verify_v350_ui.py | tail -3
 
       - name: Compile the engines + run the cast-protocol lab (mandatory)
         run: |

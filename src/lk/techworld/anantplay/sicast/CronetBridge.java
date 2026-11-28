@@ -93,12 +93,12 @@ public final class CronetBridge {
             // 1 — the GMS provider loader (CronetProviderInstaller.installProvider
             //     returns a Task; the provider is usable once it completes).
             Class<?> provider = Class.forName(GMS_PROVIDER);
-            Object task = provider.getMethod("installProvider", android.content.Context.class)
+            Object task = provider.getMethod("installProvider", contextClass())
                     .invoke(null, appContext());
             waitForTask(task);
             // 2 — the engine itself (CronetProvider.createCronetEngine()).
             Class<?> providers = Class.forName("org.chromium.net.CronetProvider");
-            Object list = providers.getMethod("getAllProviders", android.content.Context.class)
+            Object list = providers.getMethod("getAllProviders", contextClass())
                     .invoke(null, appContext());
             Object best = null;
             if (list instanceof java.util.List) {
@@ -136,11 +136,29 @@ public final class CronetBridge {
                 .invoke(null, task, 8L, java.util.concurrent.TimeUnit.SECONDS);
     }
 
-    private static android.content.Context appContext() {
+    /**
+     * The lab compile gate has NO Android SDK on its classpath (that is the
+     * whole point of the pure-engine javac lane), so this class may never spell
+     * an `android.*` type in the shipped source either — hence the reflective
+     * `Context` class handle and the widening `Object` local. On device this is
+     * byte-identical to `getMethod("installProvider", Context.class)`.
+     */
+    private static Class<?> contextClass() {
+        // MUST be the exact declared parameter type (Context), never the
+        // runtime class of the app object (Application) — getMethod matches
+        // parameters exactly.
+        try {
+            return Class.forName("android.content.Context");
+        } catch (Throwable t) {
+            throw new IllegalStateException("no android.content.Context", t);
+        }
+    }
+
+    private static Object appContext() {
         try {
             Class<?> activityThread = Class.forName("android.app.ActivityThread");
             Object app = activityThread.getMethod("currentApplication").invoke(null);
-            if (app != null) return (android.content.Context) app;
+            if (app != null) return app;
         } catch (Throwable ignored) { }
         throw new IllegalStateException("no application context");
     }

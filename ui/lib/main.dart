@@ -626,9 +626,9 @@ class ShellRootState extends State<ShellRoot> {
       WidgetsBinding.instance.platformDispatcher.defaultRouteName;
 
   /// v3.4.6.m — the stage the wizard resumes on, parsed from the native
-  /// route (identical to the persisted K_ONBOARDING_STAGE the host read).
-  late final int _initialOnboardingStage = _parseOnboardingStage(_initialRoute);
-
+  /// route ('/onboarding?stage=N' — identical to the persisted
+  /// K_ONBOARDING_STAGE the host read). Pure, so the bootstrap can read it
+  /// without caching anything that could go stale.
   static int _parseOnboardingStage(String route) {
     final int q = route.indexOf('?stage=');
     if (q < 0) return 0;

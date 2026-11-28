@@ -2199,6 +2199,11 @@ public final class DeepProbe {
                 ? CronetBridge.status() : CronetBridge.status();
         boolean honest = status != null && status.startsWith("cronet:")
             && ("classic".equals(mode) || cronet.contains("prepare(boolean auto)"));
+        // v3.5.0 — THE HONESTY FLOOR, not the happy path. `honest` proves the
+        // status string is truthful on THIS device (ready, installing, or the
+        // classic fallback with a real reason). Requiring `cronet: ready` here
+        // would fail on a lagging GMS provider and reward a lie; the same
+        // contract is what ReceiverLab asserts on the JVM.
         o.pass = matrix && engine && honest;
         o.detail = "Wi-Fi/5G/4G/low-data matrix " + (matrix ? "✓" : "✗")
             + " · real GMS Cronet lane (K_NET_ENGINE auto|classic) " + (engine ? "✓" : "✗")

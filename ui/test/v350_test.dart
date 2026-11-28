@@ -392,9 +392,64 @@ void main() {
         reason: 'the CI roll-up carries the N domain');
   });
 
+  test('TRAP #5: every path DeepProbe reads rides the APK source atlas', () {
+    final probe = repo('src/lk/techworld/anantplay/sicast/DeepProbe.java');
+    final gradle = repo('../android/app/build.gradle');
+    final paths = RegExp(r'readOrEmpty\("([^"]+)"\)')
+        .allMatches(probe)
+        .map((m) => m.group(1)!)
+        .toSet();
+    expect(paths, isNotEmpty);
+    for (final p in paths) {
+      final aliased = p.startsWith('.github/workflows/');
+      if (aliased) {
+        expect(gradle.contains('.github/workflows') &&
+            gradle.contains('github-workflows'), isTrue,
+            reason: '$p ships under the github-workflows/ alias');
+        continue;
+      }
+      final covered = gradle.contains('"$p"') ||
+          RegExp('"(ui/lib|src|android)"').allMatches(gradle).isNotEmpty &&
+              (p.startsWith('ui/lib/') || p.startsWith('src/') ||
+                  p.startsWith('android/'));
+      expect(covered, isTrue,
+          reason: '$p is read on-device and must be in atlasTrees');
+    }
+    // the three v3.5.0 Domain-N reads that were missing must be named
+    for (final must in ['LICENSE', 'android/app/build.gradle',
+      'ui/assets/mornye/NOTICE']) {
+      expect(gradle.contains('"$must"'), isTrue,
+          reason: 'Domain N reads $must — it must ride the atlas');
+    }
+  });
+
+  test('the lab javac set never compiles an ANDROID-typed source', () {
+    final sh = repo('../lab/run_lab.sh');
+    expect(sh.contains('ThermalGuard.java'), isFalse,
+        reason: 'android.os.Build/PowerManager cannot compile against the stubs');
+    expect(sh.contains('NetProfiles.java'), isFalse,
+        reason: 'android.net.NetworkCapabilities cannot compile against the stubs');
+    expect(sh.contains('CronetBridge.java'), isTrue,
+        reason: 'the bridge is 100% reflective and MUST be lab-compiled');
+    final cb = repo('src/lk/techworld/anantplay/sicast/CronetBridge.java');
+    expect(cb.contains('android.content.Context.class'), isFalse,
+        reason: 'even the source must not SPELL an android type');
+    expect(cb.contains('Class.forName("android.content.Context")'), isTrue);
+  });
+
+  test('TRAP #2: the startup watchdog is armed only after a real media item', () {
+    final pa = repo('src/lk/techworld/anantplay/sicast/PlayActivity.java');
+    expect(pa.contains('startStartupWatchdog()'), isTrue);
+    final arm = pa.indexOf('startStartupWatchdog();');
+    final setItem = pa.indexOf('player.setMediaItem(item);');
+    expect(setItem > 0 && arm > setItem, isTrue,
+        reason: 'a refused source must never arm the watchdog');
+    expect(pa.contains('STARTUP_STALL_MS = 25_000L'), isTrue);
+  });
+
   test('TRAP #6: 3.5.0 resolves to 30500 in the release workflow', () {
     final rel = repo('.github/workflows/release-apk.yml');
-    expect(rel.contains('CODE=$((BASE + LETTER))'), isTrue);
+    expect(rel.contains(r'CODE=$((BASE + LETTER))'), isTrue);
     expect(rel.contains('MAJOR * 1000000'), isFalse,
         reason: 'the 1e6-scaled lane is what derived 3050000 for 3.5.0');
     expect(rel.contains(r'[ "$CODE" -eq 30500 ]'), isTrue);

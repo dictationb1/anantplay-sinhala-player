@@ -1134,7 +1134,7 @@ class _AboutPage extends StatelessWidget {
             title: 'Third-party notices',
             subtitle: 'THIRD_PARTY.md ships every bundled artifact, version, '
                 'license and payload for v3.5.0',
-            onTap: _aboutPageLicenses(context),
+            onTap: () => _aboutPageLicenses(context),
           ),
           const _VersionFooter(),
         ]),
