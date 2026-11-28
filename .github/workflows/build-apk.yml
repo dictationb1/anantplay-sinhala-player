@@ -625,10 +625,25 @@ jobs:
             set +e
             set +o pipefail
             echo "::error title=gradle::assembleRelease exited ${RC}"
+            # v3.5.0 — the 45-line cap used to cut the FAILURE block BEFORE
+            # javac's diagnostics: AGP prints "Compilation failed; see the
+            # compiler output below." and the actual `File.java:NN: error: …`
+            # lines follow it, past the cap. 160 lines, and the compile task's
+            # own region is published separately below.
             sed -n '/^FAILURE: Build failed/,/^\* Try:/p' /tmp/gradle.log \
-              | head -45 | cut -c1-900 | while IFS= read -r line; do
+              | head -160 | cut -c1-900 | while IFS= read -r line; do
                 echo "::error title=gradle failure::${line}"
               done || true
+            # THE JAVAC REGION, unconditionally: 150 lines from the LAST
+            # compileReleaseJavaWithJavac task header. This is where a
+            # "cannot find symbol" / "already defined" actually appears.
+            JAVAC_LINE=$(grep -n "Task :app:compileReleaseJavaWithJavac" /tmp/gradle.log | tail -1 | cut -d: -f1 || true)
+            if [ -n "${JAVAC_LINE:-}" ]; then
+              sed -n "${JAVAC_LINE},$((JAVAC_LINE + 150))p" /tmp/gradle.log \
+                | cut -c1-900 | while IFS= read -r line; do
+                  echo "::error title=javac::${line}"
+                done || true
+            fi
             TASK_LINE=$(grep -n "^> Task .*compileFlutterBuildRelease" /tmp/gradle.log | head -1 | cut -d: -f1 || true)
             [ -z "${TASK_LINE:-}" ] && TASK_LINE=$(grep -n "^> Task " /tmp/gradle.log | head -1 | cut -d: -f1 || true)
             if [ -n "${TASK_LINE:-}" ]; then
