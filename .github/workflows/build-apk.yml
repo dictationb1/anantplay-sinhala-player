@@ -28,6 +28,11 @@ concurrency:
 
 permissions:
   contents: read
+  # v3.5.0 — the failure lane publishes its diagnosis as a CHECK RUN because
+  # the job log and the artifact store are both unreachable from automation,
+  # and annotations are capped at ~10 per step (dropping exactly the javac
+  # lines that explain the break). Without this scope the POST is a 403.
+  checks: write
 
 jobs:
   lab:
@@ -617,30 +622,23 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$RC" -ne 0 ]; then
-            # v3.5.0 — THE REPORTING LANE MUST NEVER BE THE FAILURE. Under
-            # `set -euo pipefail`, `sed … | head -45 | cut … | while read`
-            # returns 141 (SIGPIPE): head closes the pipe, sed dies, pipefail
-            # propagates, and `set -e` kills the step BEFORE a single
-            # ::error line is printed. That is exactly what happened on the
-            # first real Gradle failure of this branch — the job showed a bare
-            # "exit code 1" and no diagnosis at all. Every publisher below is
-            # therefore (a) run with the errexit/pipefail guards lifted and
-            # (b) suffixed `|| true`.
+            # v3.5.0 — THE REPORTING LANE MUST NEVER BE THE FAILURE.
+            #
+            # Under `set -euo pipefail` a `… | head -N | cut | while read` chain
+            # returns 141 (SIGPIPE): head closes the pipe, the producer dies,
+            # pipefail propagates it, and `set -e` kills the step BEFORE the
+            # last command — which is how six consecutive CI runs produced a
+            # bare "exit code 1" and no diagnosis at all. errexit AND pipefail
+            # are lifted here, every stage gets `|| true`, and the diagnosis
+            # publisher runs FIRST so nothing can precede it.
             set +e
             set +o pipefail
             echo "::error title=gradle::assembleRelease exited ${RC}"
-            # v3.5.0 — the 45-line cap used to cut the FAILURE block BEFORE
-            # javac's diagnostics: AGP prints "Compilation failed; see the
-            # compiler output below." and the actual `File.java:NN: error: …`
-            # lines follow it, past the cap. 160 lines, and the compile task's
-            # own region is published separately below.
+            python3 lab/publish_gradle_diag.py /tmp/gradle.log || true
             sed -n '/^FAILURE: Build failed/,/^\* Try:/p' /tmp/gradle.log \
               | head -160 | cut -c1-900 | while IFS= read -r line; do
                 echo "::error title=gradle failure::${line}"
               done || true
-            # THE JAVAC REGION, unconditionally: 150 lines from the LAST
-            # compileReleaseJavaWithJavac task header. This is where a
-            # "cannot find symbol" / "already defined" actually appears.
             JAVAC_LINE=$(grep -n "Task :app:compileReleaseJavaWithJavac" /tmp/gradle.log | tail -1 | cut -d: -f1 || true)
             if [ -n "${JAVAC_LINE:-}" ]; then
               sed -n "${JAVAC_LINE},$((JAVAC_LINE + 150))p" /tmp/gradle.log \
@@ -648,32 +646,13 @@ jobs:
                   echo "::error title=javac::${line}"
                 done || true
             fi
-            TASK_LINE=$(grep -n "^> Task .*compileFlutterBuildRelease" /tmp/gradle.log | head -1 | cut -d: -f1 || true)
-            [ -z "${TASK_LINE:-}" ] && TASK_LINE=$(grep -n "^> Task " /tmp/gradle.log | head -1 | cut -d: -f1 || true)
-            if [ -n "${TASK_LINE:-}" ]; then
-              sed -n "${TASK_LINE},$((TASK_LINE + 120))p" /tmp/gradle.log \
-                | cut -c1-900 | while IFS= read -r line; do
-                  echo "::error title=gradle task output::${line}"
-                done || true
-            fi
-            # v3.5.0 — javac writes "error:" with a LEADING SPACE and also
-            # "<path>.java:NN: error: <msg>", so an anchored ^e: misses it.
-            # These are the two patterns that actually name a broken symbol.
             grep -nE "^e: |^  error: |\.java:[0-9]+: error: |error: |symbol:|location:|package [a-z\.]+ does not exist|Caused by:|Unresolved reference|Could not find|Could not resolve|Could not determine|Unsupported|Execution failed|FAILURE" /tmp/gradle.log \
               | head -30 | cut -c1-900 | while IFS= read -r line; do
                 echo "::error title=gradle::${line}"
               done || true
-            # LAST RESORT: the tail is always published, so a job can never be
-            # red without a single line of explanation.
             tail -60 /tmp/gradle.log | cut -c1-900 | while IFS= read -r line; do
               echo "::error title=gradle tail::${line}"
             done || true
-            # v3.5.0 — THE OUT-OF-BAND DIAGNOSTIC. GitHub keeps only ~10
-            # error annotations per step and silently drops the rest, and the
-            # job LOG is not reachable from automation. A dedicated CHECK RUN
-            # has a 65k-char summary field that IS reachable, so the whole
-            # diagnosis travels there (see lab/publish_gradle_diag.py).
-            python3 lab/publish_gradle_diag.py /tmp/gradle.log || true
             exit 1
           fi
           mkdir -p dist
@@ -1001,12 +980,20 @@ jobs:
               tail -140 /tmp/gradle-smoke.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            sed -n '/^FAILURE: Build failed/,/^\* Try:/p' /tmp/gradle-smoke.log | head -45 | while IFS= read -r line; do
+            # v3.5.0 — same SIGPIPE trap as the APK step: with `set -e` +
+            # pipefail, `… | head -45 | while read` kills the step mid-report
+            # and the real compiler lines never print. Lifted and ordered so
+            # the publisher runs first.
+            set +e
+            set +o pipefail
+            echo "::error title=smoke gradle::smoke assembleRelease exited ${RC}"
+            python3 lab/publish_gradle_diag.py /tmp/gradle-smoke.log || true
+            sed -n '/^FAILURE: Build failed/,/^\* Try:/p' /tmp/gradle-smoke.log | head -160 | while IFS= read -r line; do
               echo "::error title=smoke gradle failure::${line}"
-            done
-            grep -nE "^e: |error:|Caused by:|Unresolved reference|Could not resolve|Execution failed" /tmp/gradle-smoke.log | head -25 | while IFS= read -r line; do
+            done || true
+            grep -nE "^e: |error:|symbol:|location:|\.java:[0-9]+: error: |Caused by:|Unresolved reference|Could not resolve|Execution failed" /tmp/gradle-smoke.log | head -30 | while IFS= read -r line; do
               echo "::error title=smoke gradle::${line}"
-            done
+            done || true
             exit 1
           fi
           mkdir -p dist

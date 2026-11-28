@@ -72,6 +72,8 @@ def main():
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     sha = os.environ.get("GITHUB_SHA")
     repo = os.environ.get("GITHUB_REPOSITORY")
+    print("diag: token=%s sha=%s repo=%s"
+          % (bool(token), bool(sha), repo or "-"))
     if not (token and sha and repo):
         print("diag: no token/sha/repo — diagnosis printed only")
         return 0
@@ -84,11 +86,32 @@ def main():
         "output": {"title": "Gradle failure diagnosis", "summary": body},
     }
     env = dict(os.environ, GH_TOKEN=token)
+    body = json.dumps(payload)
     proc = subprocess.run(
         ["gh", "api", "-X", "POST", "repos/%s/check-runs" % repo, "--input", "-"],
-        input=json.dumps(payload), text=True, capture_output=True, env=env)
-    print("diag: check-run rc=%d %s %s"
-          % (proc.returncode, proc.stdout[-200:], proc.stderr[-200:]))
+        input=body, text=True, capture_output=True, env=env)
+    print("diag: gh rc=%d out=%s err=%s"
+          % (proc.returncode, proc.stdout[-300:], proc.stderr[-300:]))
+    if proc.returncode == 0:
+        return 0
+
+    # FALLBACK: the REST API directly (no gh dependency).
+    try:
+        from urllib.request import Request, urlopen
+    except ImportError:                       # pragma: no cover
+        return 0
+    req = Request(
+        "https://api.github.com/repos/%s/check-runs" % repo,
+        data=body.encode("utf-8"),
+        headers={"Authorization": "Bearer " + token,
+                 "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json"},
+        method="POST")
+    try:
+        with urlopen(req, timeout=30) as resp:
+            print("diag: REST check-run %d" % resp.status)
+    except Exception as exc:                  # never fail the build twice
+        print("diag: REST check-run failed: %s" % exc)
     return 0
 
 
