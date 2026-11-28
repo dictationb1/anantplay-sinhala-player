@@ -515,36 +515,49 @@ void main() {
       expect(banner.contains('maxLines: 3'), isTrue);
     });
 
-    test('the deep probe denominators are honest: 84 native + 14 Dart = 98',
+    test('the deep probe denominators are honest: 90 native + 14 Dart = 104',
         () {
       final help = repo('lib/anantplay/help_screen.dart');
       final dart = repo('lib/anantplay/deep_troubleshooter.dart');
-      // Trap #2 (v3.4.6.m): the counter/bar/verdict all use the one 98
-      // total, and the native docs no longer claim the v3.4.6.i/k 64/73/78
-      // matrix.
-      expect(help.contains('_done / 98'), isTrue);
-      expect(help.contains('84 native'), isTrue);
-      expect(help.contains('ids 85–98'), isTrue);
-      expect(dart.contains('firstId = 85'), isTrue);
-      expect(dart.contains('84 live probes'), isTrue);
-      expect(dart.contains('(84 native + 14 Dart)'), isTrue);
-      expect(dart.contains('64 live probes'), isFalse);
-      expect(dart.contains('73 native'), isFalse);
-      expect(dart.contains('78 native'), isFalse);
+      // v3.5.0 — Domain N adds six native probes (85..90), so the Dart layer
+      // starts at 91 and the merged matrix is 90 + 14 = 104. The counter, the
+      // bar and the verdict all read the ONE total, and no stale 64/73/78/84/98
+      // denominator may survive anywhere.
+      // the counter string the HelpScreen actually renders
+      expect(help.contains(r'Running 104 deep feature probes… $_done/104'),
+          isTrue);
+      expect(help.contains('90 native + 14 Dart-layer probes'), isTrue);
+      expect(dart.contains('static const int firstId = 91;'), isTrue);
+      expect(dart.contains('1..104 (90 native + 14 Dart)'), isTrue);
+      for (final stale in ['firstId = 85', 'firstId = 84',
+          '1..98 (84 native + 14 Dart)', '1..98 with zero gaps']) {
+        expect(dart.contains(stale), isFalse, reason: '$stale is dead');
+      }
     });
 
-    test('the CI emulator gate requires 84 live probes (no stale 73/64/78)',
+    test('the CI emulator gate requires 90 live probes (no stale 64/73/78/84)',
         () {
+      // v3.5.0 — Domain N adds six native probes (85..90), so the emulator
+      // floor is 90 and the merged HelpScreen total is 104. The suite's repo()
+      // is cwd-relative (cwd = ui/), so the workflow path is '../…'.
       final wk = repo('../.github/workflows/build-apk.yml');
-      expect(wk.contains('-lt 84 '), isTrue);
-      expect(wk.contains('total >= 84'), isFalse,
-          reason: 'the assert is the shell -lt 84 form, not a prose token');
-      expect(wk.contains('-lt 73'), isFalse, reason: 'stale denominator');
-      expect(wk.contains('-lt 64'), isFalse, reason: 'stale denominator');
-      expect(wk.contains('-lt 78'), isFalse, reason: 'v3.4.6.m stale denominator');
-      expect(wk.contains('84-probe'), isTrue);
-      expect(wk.contains('73-probe'), isFalse);
-      expect(wk.contains('78-probe'), isFalse);
+      expect(wk.contains('-lt 90 '), isTrue);
+      expect(wk.contains('total >= 90'), isFalse,
+          reason: 'the assert is the shell -lt 90 form, not a prose token');
+      for (final stale in ['-lt 64', '-lt 73', '-lt 78', '-lt 84']) {
+        expect(wk.contains(stale), isFalse, reason: '$stale is a stale denominator');
+      }
+      expect(wk.contains('90-probe'), isTrue);
+      // v3.5.0 — a bare "-probe" scan is meaningless (the per-probe table's
+      // sed captures the verdict group, and the prose legitimately says
+      // "90-probe"), so this asserts the ONE current label and the ABSENCE of
+      // the OLD numbered labels, each of which is a complete literal here.
+      expect(wk.contains('LIVE 90-probe deep probe'), isTrue,
+          reason: 'the job summary names the 90-probe matrix');
+      for (final stale in ['LIVE 64-probe deep probe', 'LIVE 73-probe deep probe',
+          'LIVE 78-probe deep probe', 'LIVE 84-probe deep probe']) {
+        expect(wk.contains(stale), isFalse, reason: '$stale is stale');
+      }
       // LAW #1 — the 100 MiB ceiling, never the retired 50/55 MiB tier.
       expect(wk.contains('104857600'), isTrue);
       expect(wk.contains('50 MiB'), isFalse);

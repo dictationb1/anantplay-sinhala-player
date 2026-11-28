@@ -19,9 +19,29 @@ for tool in javac java jar; do
 done
 echo "── jdk: $(javac -version 2>&1) / $(java -version 2>&1 | head -1)"
 
-echo "── compile the lab-only android stub (SharedPreferences — never shipped, never dexed)"
-javac -encoding UTF-8 -nowarn -d lab/out/classes lab/stubs/android/content/SharedPreferences.java lab/stubs/android/content/Context.java
+echo "── compile the lab-only android stubs (never shipped, never dexed)"
+# v3.5.0 — THE STUB SET GREW BECAUSE A REAL COMPILE ERROR SLIPPED THROUGH IT.
+# ThermalGuard declared `private static volatile Level level` AND
+# `static Level level(Context)` in the same class: Java rejects that outright
+# ("variable level is already defined"), the Gradle build died at
+# :app:compileReleaseJavaWithJavac, and this lab never saw it because both new
+# Android-typed engines were deliberately left OUT of the javac set (no
+# android.jar here). NetProfiles/ThermalGuard now compile against the stubs
+# below — enough surface to type-check the SHIPPED code, no more.
+javac -encoding UTF-8 -nowarn -d lab/out/classes \
+  lab/stubs/android/content/SharedPreferences.java \
+  lab/stubs/android/content/Context.java \
+  lab/stubs/android/os/Build.java \
+  lab/stubs/android/os/PowerManager.java \
+  lab/stubs/android/net/Network.java \
+  lab/stubs/android/net/NetworkCapabilities.java \
+  lab/stubs/android/net/ConnectivityManager.java
 
+# v3.5.0 — ThermalGuard.java and NetProfiles.java are ANDROID-typed sources.
+# They ARE on the javac set now, compiled against lab/stubs/android/** (the
+# member surface they actually touch). Behaviour is still proven on device by
+# DeepProbe N1/N2; the compile lane proves the part a signature mistake breaks,
+# which is exactly the field/method collision that cost a CI round-trip.
 echo "── compile the pure engines + the lab"
 javac -encoding UTF-8 -nowarn -cp lab/out/classes -d lab/out/classes \
   src/lk/techworld/anantplay/sicast/LocalNet.java \
@@ -55,6 +75,7 @@ javac -encoding UTF-8 -nowarn -cp lab/out/classes -d lab/out/classes \
   src/lk/techworld/anantplay/sicast/DlnaEndpoint.java \
   src/lk/techworld/anantplay/sicast/DlnaRenderer.java \
   src/lk/techworld/anantplay/sicast/StreamSniffer.java \
+  src/lk/techworld/anantplay/sicast/AdBlockEngine.java \
   src/lk/techworld/anantplay/sicast/NetPolicy.java \
   src/lk/techworld/anantplay/sicast/TitleCleaner.java \
   src/lk/techworld/anantplay/sicast/DohResolver.java \
@@ -67,6 +88,11 @@ javac -encoding UTF-8 -nowarn -cp lab/out/classes -d lab/out/classes \
   src/lk/techworld/anantplay/sicast/AppInfo.java \
   src/lk/techworld/anantplay/sicast/OtaConfigSync.java \
   src/lk/techworld/anantplay/sicast/YouTubeExtractor.java \
+  src/lk/techworld/anantplay/sicast/CronetBridge.java \
+  src/lk/techworld/anantplay/sicast/PageSurface.java \
+  src/lk/techworld/anantplay/sicast/OnboardingStage.java \
+  src/lk/techworld/anantplay/sicast/ThermalGuard.java \
+  src/lk/techworld/anantplay/sicast/NetProfiles.java \
   lab/ReceiverLab.java
 
 echo "── run the cast-protocol lab (GATING)"
@@ -97,6 +123,30 @@ fi
 if ! python3 lab/verify_v345_ui.py >> lab/out/lab.txt 2>&1; then
   cat lab/out/lab.txt
   echo "LAB FAILED: v3.4.6 Mornye Flutter UI/updater audit" >&2
+  exit 1
+fi
+
+# v3.5.0 — THE ANALYZER-SHAPED GATE. Four `flutter analyze` errors and three
+# `javac` errors cost a full CI round-trip on the first v3.5.0 run; none of them
+# is visible to a brace check. This auditor reproduces those classes statically
+# (call-expr-in-callback-slot, bad `$` interpolation, unused private member, an
+# ANDROID-typed source in the pure-Java javac set) and adds the two packaging
+# checks only a DEVICE run would otherwise catch (a DeepProbe-read path that is
+# not in the APK source atlas, and the release-ladder identity).
+if ! python3 lab/verify_v350_ui.py >> lab/out/lab.txt 2>&1; then
+  cat lab/out/lab.txt
+  echo "LAB FAILED: v3.5.0 analyzer/packaging gate" >&2
+  exit 1
+fi
+
+# v3.5.0 — THE ASSERTION SIMULATOR. Every `expect(<file>.contains('LITERAL'),
+# isTrue|isFalse)` in the Dart suites is a claim about a file in THIS repo.
+# Five CI rounds were spent on literals that were not there (a stale 84, a
+# deleted expression, a `../../` path, a name that lives only in a comment).
+# This evaluates every statically resolvable claim exactly as Dart would.
+if ! python3 lab/verify_test_literals.py >> lab/out/lab.txt 2>&1; then
+  cat lab/out/lab.txt
+  echo "LAB FAILED: Dart assertion literals do not match the sources" >&2
   exit 1
 fi
 

@@ -35,7 +35,8 @@
 //   9. THE BROWSER FLOATING ▶: the video-detected/video-clear shell rail and
 //      the 52dp pulsing frosted play overlay.
 //  10. THE HONEST PROBES: PrivacyScrubber's technical-term whitelist, the
-//      six Domain M probes, and the 98-probe merged counter.
+//      six Domain M probes, and the merged counter (104 since v3.5.0 added
+//      Domain N's six native probes).
 import 'dart:io' show File;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -161,11 +162,15 @@ void main() {
     test('the Dart shell reads the native route + never resets the stage on '
         'pre-hydration defaults', () {
       expect(shell.contains('platformDispatcher.defaultRouteName'), isTrue);
-      expect(shell.contains('_initialOnboardingStage'), isTrue);
-      expect(shell.contains('legacyFinish ? 0 : _initialOnboardingStage'),
-          isTrue);
-      expect(shell.contains('!state.settings.onboardingCurrent && '
-          'state.hydrated'), isTrue);
+      // v3.5.0 — TRAP #1: the shell decides on the ROUTE OUTCOME through the
+      // one pure parser, and the `legacyFinish ? 0 : …` branch that rewrote a
+      // live wizard's stage to 0 is GONE (this test used to REQUIRE that
+      // expression, i.e. it locked the bug in).
+      expect(shell.contains('_parseOnboardingStage(_initialRoute)'), isTrue);
+      expect(shell.contains('legacyFinish ? 0'), isFalse,
+          reason: 'the version==1 -> Slide 1 reset path is deleted');
+      expect(shell.contains('if (!state.hydrated) return;'), isTrue);
+      expect(shell.contains('_onboardingMounted'), isTrue);
     });
   });
 
@@ -182,7 +187,7 @@ void main() {
       expect(dart.contains('4 => !s.battery || !s.installs,'), isTrue);
     });
 
-    test('the ✓ Finish is coach-gated with the honest caption', () {
+    test('the Finish is coach-gated with the honest caption', () {
       expect(dart.contains('K_COACH_COMPLETED'), isTrue);
       expect(dart.contains("_status.coach"), isTrue);
       expect(dart.contains(
@@ -201,11 +206,11 @@ void main() {
     final coach =
         repo('src/lk/techworld/anantplay/sicast/AnantPlayCoachService.java');
 
-    test('the floating target pointer is strictly non-blocking', () {
-      expect(coach.contains('TargetPointerView'), isTrue);
-      expect(coach.contains('FLAG_NOT_TOUCHABLE'), isTrue);
-      expect(coach.contains('FLAG_NOT_FOCUSABLE'), isTrue);
-      expect(coach.contains('pointerParams()'), isTrue);
+    test('the floating target pointer is DELETED (v3.5.0 field audit)', () {
+      // v3.5.0 — the blue → pointer window pointed at wrong coordinates and
+      // is removed entirely; the coach card's own target badge names targets.
+      expect(coach.contains('TargetPointerView'), isFalse);
+      expect(coach.contains('pointerParams()'), isFalse);
     });
 
     test('Step 10 Finish stamps K_COACH_COMPLETED + stage 5 synchronously',
@@ -216,7 +221,8 @@ void main() {
     });
 
     test('the 1-tap-copy auto-advance rides the URL steps', () {
-      expect(coach.contains('step == 4 || step == 5'), isTrue);
+      // v3.5.0 — the reordered 7-step flow's URL steps are indices 3/4.
+      expect(coach.contains('step == 3 || step == 4'), isTrue);
       expect(coach.contains('advance();'), isTrue);
     });
   });
@@ -376,43 +382,47 @@ void main() {
       expect(deep.contains('"M"'), isTrue);
     });
 
-    test('the Dart counter matches the 98-probe merged matrix', () {
+    test('the Dart counter matches the 104-probe merged matrix', () {
+      // v3.5.0 — Domain N adds six native probes (85..90), so the Dart layer
+      // starts at 91 and the merged matrix is 90 native + 14 Dart = 104.
       final deep = repo('ui/lib/anantplay/deep_troubleshooter.dart');
-      expect(deep.contains('static const int firstId = 85;'), isTrue);
-      expect(deep.contains('1..98 (84 native + 14 Dart)'), isTrue);
+      expect(deep.contains('static const int firstId = 91;'), isTrue);
+      expect(deep.contains('1..104 (90 native + 14 Dart)'), isTrue);
       expect(deep.contains("DeepDomain('M', 'Silent Glass Player Fixes')"),
           isTrue);
+      expect(deep.contains("DeepDomain('N',"), isTrue,
+          reason: 'Domain N is the v3.5.0 deep-optimization tier');
       final help = repo('ui/lib/anantplay/help_screen.dart');
-      expect(help.contains(r'… $_done/98'), isTrue,
-          reason: 'the counter format carries the exact 98 total');
-      expect(help.contains('98 deep feature probes'), isTrue);
+      expect(help.contains(r'… $_done/104'), isTrue,
+          reason: 'the counter format carries the exact 104 total');
+      expect(help.contains('104 deep feature probes'), isTrue);
     });
   });
 
   // ═══ THE VERSION IDENTITY ═══════════════════════════════════════════════
   group('v3.4.6.m 11 — the shipped identity', () {
-    test('AppInfo + pubspec + workflows + build.sh all say 3.4.6.m / 30419',
+    test('AppInfo + pubspec + workflows + build.sh all say 3.5.0 / 30500',
         () {
       final appInfo = repo('src/lk/techworld/anantplay/sicast/AppInfo.java');
-      expect(appInfo.contains('VERSION_NAME = "3.4.6.m"'), isTrue);
-      expect(appInfo.contains('VERSION_CODE = 30419'), isTrue);
+      expect(appInfo.contains('VERSION_NAME = "3.5.0"'), isTrue);
+      expect(appInfo.contains('VERSION_CODE = 30500'), isTrue);
       final pubspec = repo('ui/pubspec.yaml');
-      expect(pubspec.contains('version: 3.4.6+30419'), isTrue);
+      expect(pubspec.contains('version: 3.5.0+30500'), isTrue);
       final buildWf = repo('.github/workflows/build-apk.yml');
-      expect(buildWf.contains(r'test "$VERSION" = "3.4.6.m"'), isTrue);
-      expect(buildWf.contains(r'test "$CODE" = "30419"'), isTrue);
+      expect(buildWf.contains(r'test "$VERSION" = "3.5.0"'), isTrue);
+      expect(buildWf.contains(r'test "$CODE" = "30500"'), isTrue);
       final relWf = repo('.github/workflows/release-apk.yml');
-      expect(relWf.contains('default: "3.4.6.m"'), isTrue);
+      expect(relWf.contains('default: "3.5.0"'), isTrue);
       final buildSh = repo('build.sh');
-      expect(buildSh.contains('VERSION_NAME:-3.4.6.m'), isTrue);
-      expect(buildSh.contains('VERSION_CODE:-30419'), isTrue);
+      expect(buildSh.contains('VERSION_NAME:-3.5.0'), isTrue);
+      expect(buildSh.contains('VERSION_CODE:-30500'), isTrue);
     });
 
-    test('docs/latest.json stays at the LIVE 3.4.6.l / 30418 tier', () {
+    test('docs/latest.json stays at the LIVE 3.4.6.m / 30419 tier', () {
       final latest = repo('docs/latest.json');
-      expect(latest.contains('"version":"3.4.6.l"'), isTrue);
-      expect(latest.contains('"code":30418'), isTrue);
-      expect(latest.contains('3.4.6.m'), isFalse);
+      expect(latest.contains('"version":"3.4.6.m"'), isTrue);
+      expect(latest.contains('"code":30419'), isTrue);
+      expect(latest.contains('3.5.0'), isFalse);
     });
   });
 

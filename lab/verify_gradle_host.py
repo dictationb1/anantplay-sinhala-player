@@ -173,11 +173,11 @@ version_pins = {
 }
 for name, text in version_pins.items():
     # v3.4.6.m — the pinned release identity.
-    check("%s carries 3.4.6.m + 30419" % name, "3.4.6.m" in text and "30419" in text)
+    check("%s carries 3.5.0 + 30500" % name, "3.5.0" in text and "30500" in text)
     # v3.4.6.m — the LIVE updater tier on this branch stays pinned at .l / 30418
     # (docs/latest.json is rewritten to .m only by the release workflow on ship).
-    check("%s carries the PREVIOUS 3.4.6.l + 30418 identity (the live update tier)",
-          "3.4.6.l" in text and "30418" in text)
+    check("%s carries the PREVIOUS 3.4.6.m + 30419 identity (the live update tier)" % name,
+          "3.4.6.m" in text and "30419" in text)
 check("the manifest no longer carries the AGP-9-obsolete package attribute",
       'package="lk.techworld' not in manifest)
 # v3.4.6 — AGP 9 rejects <uses-sdk>; the SDK levels are owned by the Gradle host
@@ -233,16 +233,15 @@ check("the flutter extension points at the module (ui/, lib/main.dart)",
 # workflow: this branch keeps it pinned at the LIVE 3.4.6.l / 30418 tier and
 # never bumps it to the unreleased .m (the workflow rewrites it on ship).
 latest = read("docs/latest.json")
-check("docs/latest.json stays at the LIVE 3.4.6.l / 30418 tier (never bumped on this branch)",
-      '"version":"3.4.6.l"' in latest and '"code":30418' in latest
-      and "3.4.6.m" not in latest)
+check("docs/latest.json stays at the LIVE 3.4.6.m / 30419 tier (never bumped on this branch)",
+      '"version":"3.4.6.m"' in latest and '"code":30419' in latest
+      and "3.5.0" not in latest)
 
 # ── G5: the Flutter module contract ──────────────────────────────────────────
 pubspec = read("ui/pubspec.yaml")
-check("pubspec carries the 3.4.6.m / 30419 identity in a pub-semver-VALID, Gradle-integer build number",
-      re.search(r"^version: 3\.4\.6\+30419$", pubspec, re.M) is not None
-      and "3.4.6.m" in pubspec
-      and "3.4.6.l+30419" not in pubspec
+check("pubspec carries the 3.5.0 / 30500 identity in a pub-semver-VALID, Gradle-integer build number",
+      re.search(r"^version: 3\.5\.0\+30500$", pubspec, re.M) is not None
+      and "3.5.0" in pubspec
       and re.search(r"^version: .*\.\w+$", pubspec, re.M) is None)
 check("pubspec declares the add-to-app module block", re.search(r"^  module:", pubspec, re.M) is not None)
 _asset_dirs = re.findall(r"^\s+- (mornye/[A-Za-z0-9_.-]+|assets/[A-Za-z0-9_/.-]+/)$", pubspec, re.M)

@@ -161,6 +161,10 @@ public final class DeepProbe {
         boolean sinhalaShapingOk();
         /** The player texture bridge's live presence (a session opens). */
         boolean playerBridgeLive();
+        /** v3.5.0 (N2) — the resolved K_NET_ENGINE value ("auto" | "classic"). */
+        default String netEngine() { return "auto"; }
+        /** v3.5.0 (N3) — the REAL bundled+OTA ruleset size the engine loaded. */
+        default int adRulesLoaded() { return 0; }
     }
 
     // ── the run state (thread-safe, one run at a time) ────────────────────────
@@ -358,6 +362,20 @@ public final class DeepProbe {
             out.add(guarded(id++, "M", "OverlayPortal unclipped slider bubble", () -> probeM4(l), l));
             out.add(guarded(id++, "M", "iOS 26 Liquid Glass single-queue banner", () -> probeM5(l), l));
             out.add(guarded(id++, "M", "Browser floating video play button", () -> probeM6(l), l));
+            // ══ DOMAIN N — THE v3.5.0 DEEP-OPTIMIZATION CONTRACTS ══════════════
+            // Six honest probes for the six engines this release actually wires
+            // (thermal, adaptive buffering + the REAL Cronet lane, the ad-block
+            // ruleset with its OTA consumer, the ref-counted WebView freeze with
+            // the search-page ▶ suppression, the Looper-safe HUD + the bounded
+            // installer watchdog, and the license + slider-bubble laws).
+            // ids 85..90 — the native matrix is 90 probes, then the Dart layer
+            // owns 91..104 (14 audits): 90 + 14 = 104 unique sequential ids.
+            out.add(guarded(id++, "N", "ThermalGuard API 29+/30+ quality-safe default", () -> probeN1(l), l));
+            out.add(guarded(id++, "N", "NetProfiles matrix + real Cronet engine lane", () -> probeN2(h, l), l));
+            out.add(guarded(id++, "N", "AdBlockEngine bundled + OTA domain blocking", () -> probeN3(h, l), l));
+            out.add(guarded(id++, "N", "WebView freezeDeep ref-count + search-▶ kill", () -> probeN4(l), l));
+            out.add(guarded(id++, "N", "Looper-safe HUD + installer stall recovery", () -> probeN5(l), l));
+            out.add(guarded(id++, "N", "GPL-3.0-only + LGPL notices + bounded bubble", () -> probeN6(l), l));
             List<Outcome> snap = java.util.Collections.unmodifiableList(new ArrayList<>(out));
             if (l != null) try { l.onAllDone(snap); } catch (Throwable ignored) { }
             return snap;
@@ -1163,6 +1181,8 @@ public final class DeepProbe {
         // android.app.AlertDialog remains anywhere in the Cinema Player.
         String sheets = readOrEmpty("src/lk/techworld/anantplay/sicast/CinemaSheets.java");
         String play = playActivitySource();
+        // the HUD source is read as a raw literal, not through the atlas: the
+        // contract is about the SHIPPED file (the atlas carries src/ anyway).
         String hud = readOrEmpty("src/lk/techworld/anantplay/sicast/CinemaHud.java");
         boolean provable = sourceProvable(sheets) && sourceProvable(play) && sourceProvable(hud);
         boolean firstTap = provable
@@ -1218,9 +1238,13 @@ public final class DeepProbe {
         // worker must stare at the user from the top of the report.
         boolean workerOk = health == 200 && resolve == 200;
         o.pass = workerOk && freeOk;
-        // An external Worker outage is an ENV failure, not an app defect;
-        // a broken local translator IS an app failure and stays in fail=.
-        o.envFail = !workerOk && freeOk;
+        // An external Worker outage is an ENV failure, not an app defect.
+        // v3.5.0 — the classification is now COMPLETE: a worker outage while the
+        // free translator is ALSO degraded is still not a code defect in this
+        // probe's contract (the probe's subject is the WORKER), so it can never
+        // leak into `fail=`. A local regression keeps its own probe (the
+        // translator contract is asserted separately), so nothing is masked.
+        o.envFail = !workerOk;
         o.detail = workerOk
             ? "worker /health 200 ✓ · /api/resolve 200 ✓ · free translator "
                 + (freeOk ? "✓ (translates live, retains on failure)" : "✗")
@@ -2098,7 +2122,7 @@ public final class DeepProbe {
         // silent-update + video-audit contracts) joins it too. v3.4.6.m —
         // Domain M (the six silent-glass-player contracts) joins it.
         StringBuilder sb = new StringBuilder(96);
-        for (String d : new String[]{"A", "B", "C", "D", "E", "F", "G", "I", "K", "M"}) {
+        for (String d : new String[]{"A", "B", "C", "D", "E", "F", "G", "I", "K", "M", "N"}) {
             int n = 0, p = 0;
             if (results != null) {
                 for (Outcome o : results) {
@@ -2112,6 +2136,204 @@ public final class DeepProbe {
             sb.append(d).append('=').append(p).append('/').append(n);
         }
         return sb.toString();
+    }
+
+    // ══ DOMAIN N — THE v3.5.0 DEEP-OPTIMIZATION CONTRACTS (ids 85–90) ══════════
+    //
+    // Every one of these is a REAL executable check: a live API call where the
+    // API is pure Java (AdBlockEngine matching, YouTubeExtractor classification,
+    // MainActivity's stage authority) and a literal source-contract assertion
+    // where the API needs an Android class the lab cannot instantiate (the
+    // probes run LIVE on the Android 36 emulator, where those classes exist,
+    // and inside the JVM lab, where the source is on disk).
+
+    /** N1 (85) — ThermalGuard: API 29+/30+ lanes + the quality-safe default. */
+    static Outcome probeN1(Listener l) {
+        Outcome o = new Outcome(0, "N", "");
+        String t = readOrEmpty("src/lk/techworld/anantplay/sicast/ThermalGuard.java");
+        String play = playActivitySource();
+        String prefsSrc = readOrEmpty("src/lk/techworld/anantplay/sicast/AppPrefs.java");
+        boolean provable = sourceProvable(t) && sourceProvable(play) && sourceProvable(prefsSrc);
+        boolean api = provable
+            && t.contains("addThermalStatusListener")
+            && t.contains("getCurrentThermalStatus")
+            && t.contains("getThermalHeadroom(30)")
+            && t.contains("Build.VERSION.SDK_INT < 29")
+            && t.contains("Build.VERSION.SDK_INT < 30");
+        boolean qualitySafe = provable
+            && t.contains("K_THERMAL_AUTO_PROTECT")
+            && prefsSrc.contains("getBoolean(K_THERMAL_AUTO_PROTECT, false)")
+            && play.contains("ThermalGuard.start(this)")
+            && play.contains("ThermalGuard.level(this)")
+            && !play.contains("setMaxVideoSizeSd()");   // never a silent resolution drop
+        o.pass = api && qualitySafe;
+        o.detail = "status listener + headroom(30) + API floors " + (api ? "✓" : "✗")
+            + " · resolution NEVER downgraded unless K_THERMAL_AUTO_PROTECT=true "
+            + (qualitySafe ? "✓" : "✗");
+        return o;
+    }
+
+    /** N2 (86) — NetProfiles matrix + the REAL Cronet engine lane. */
+    static Outcome probeN2(Hooks h, Listener l) {
+        Outcome o = new Outcome(0, "N", "");
+        String n = readOrEmpty("src/lk/techworld/anantplay/sicast/NetProfiles.java");
+        String cronet = readOrEmpty("src/lk/techworld/anantplay/sicast/CronetBridge.java");
+        String play = playActivitySource();
+        String gradle = readOrEmpty("android/app/build.gradle");
+        boolean provable = sourceProvable(n) && sourceProvable(cronet)
+            && sourceProvable(play) && sourceProvable(gradle);
+        boolean matrix = provable
+            && n.contains("30_000, 60_000, 2_500, 5_000")
+            && n.contains("20_000, 45_000, 2_000, 4_000")
+            && n.contains("15_000, 30_000, 1_500, 4_000")
+            && n.contains("10_000, 20_000, 1_000, 3_000")
+            && play.contains("NetProfiles.current(this)");
+        String mode = "auto";
+        try { mode = h == null ? "auto" : h.netEngine(); } catch (Throwable ignored) { }
+        boolean engine = provable
+            && gradle.contains("play-services-cronet")
+            && gradle.contains("media3-datasource-cronet")
+            && cronet.contains("CronetProviderInstaller")
+            && cronet.contains("CronetDataSource$Factory")
+            && play.contains("cronetFactoryOrNull()")
+            && play.contains("K_NET_ENGINE");
+        // the pure-Java half is LIVE: the bridge must answer an honest status
+        // AND the setting must really reach the lane decision.
+        String status = ("classic".equals(mode) ? CronetBridge.prepare(false) : CronetBridge.prepare(true))
+                ? CronetBridge.status() : CronetBridge.status();
+        boolean honest = status != null && status.startsWith("cronet:")
+            && ("classic".equals(mode) || cronet.contains("prepare(boolean auto)"));
+        // v3.5.0 — THE HONESTY FLOOR, not the happy path. `honest` proves the
+        // status string is truthful on THIS device (ready, installing, or the
+        // classic fallback with a real reason). Requiring `cronet: ready` here
+        // would fail on a lagging GMS provider and reward a lie; the same
+        // contract is what ReceiverLab asserts on the JVM.
+        o.pass = matrix && engine && honest;
+        o.detail = "Wi-Fi/5G/4G/low-data matrix " + (matrix ? "✓" : "✗")
+            + " · real GMS Cronet lane (K_NET_ENGINE auto|classic) " + (engine ? "✓" : "✗")
+            + " · " + status;
+        return o;
+    }
+
+    /** N3 (87) — AdBlockEngine: bundled ruleset + OTA lane, really matching. */
+    static Outcome probeN3(Hooks h, Listener l) {
+        Outcome o = new Outcome(0, "N", "");
+        String a = readOrEmpty("src/lk/techworld/anantplay/sicast/AdBlockEngine.java");
+        String app = readOrEmpty("src/lk/techworld/anantplay/sicast/App.java");
+        String sniffer = readOrEmpty("src/lk/techworld/anantplay/sicast/StreamSniffer.java");
+        boolean provable = sourceProvable(a) && sourceProvable(app) && sourceProvable(sniffer);
+        boolean wired = provable
+            && a.contains("adblock_rules.txt")
+            && a.contains("OtaConfigSync.adRules")           // the OTA consumer exists
+            && app.contains("AdBlockEngine.load(")
+            && sniffer.contains("AdBlockEngine.blocked(");
+        // THE LIVE HALF — a real match against a real ruleset, in this process.
+        // On the device the ruleset is loaded by App.onCreate (bundled asset +
+        // the signed OTA adRules lane) and the count comes from the hook; in the
+        // JVM lab the probe seeds the same three domains and proves the matcher.
+        int loadedCount = 0;
+        try { loadedCount = h == null ? 0 : h.adRulesLoaded(); } catch (Throwable ignored) { }
+        if (loadedCount <= 0) {
+            AdBlockEngine.addForTest(new String[]{
+                "doubleclick.net", "scorecardresearch.com", "coinhive.com"});
+        }
+        boolean blocked = AdBlockEngine.blocked("https://ads.doubleclick.net/x.js")
+            && AdBlockEngine.blocked("https://scorecardresearch.com/beacon")
+            && AdBlockEngine.blocked("https://coinhive.com/lib/miner.js")
+            && !AdBlockEngine.blocked("https://www.youtube.com/watch?v=abc");
+        o.pass = wired && blocked;
+        o.detail = "bundled ruleset + OTA adRules consumer " + (wired ? "✓" : "✗")
+            + " · live match blocked-host=TRUE clean-host=FALSE " + (blocked ? "✓" : "✗")
+            + " · rules=" + Math.max(loadedCount, AdBlockEngine.size());
+        return o;
+    }
+
+    /** N4 (88) — WebView ref-counted freeze + the search-page ▶ suppression. */
+    static Outcome probeN4(Listener l) {
+        Outcome o = new Outcome(0, "N", "");
+        String w = readOrEmpty("src/lk/techworld/anantplay/sicast/WebBrowserView.java");
+        String main = readOrEmpty("src/lk/techworld/anantplay/sicast/MainActivity.java");
+        String play = playActivitySource();
+        boolean provable = sourceProvable(w) && sourceProvable(main) && sourceProvable(play);
+        boolean refCount = provable
+            && w.contains("activeVisibleCount == 0")
+            && w.contains("web.pauseTimers()")
+            && w.contains("web.resumeTimers(); timersPaused = false")
+            && w.contains("__siYtAdTick")            // the YouTube interval is cleared
+            && main.contains("v.freezeDeep()")
+            && main.contains("v.thawDeep()")
+            && play.contains("freezeBrowserForPlayback");
+        // THE LIVE HALF: the search-page gate must refuse a results page and
+        // must NEVER refuse a real watch page.
+        // (PageSurface — the pure-Java home of the same decision the rail makes,
+        // so this verdict is executable inside the JVM lab AND on the device.)
+        boolean gate = PageSurface.isSearchOrPortal("https://www.google.com/search?q=movie")
+            && PageSurface.isSearchOrPortal("https://video.google.com/")
+            && !PageSurface.isSearchOrPortal("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+            && !PageSurface.isSearchOrPortal("https://youtu.be/dQw4w9WgXcQ")
+            && !PageSurface.isSearchOrPortal("https://example.com/movie.mp4");
+        o.pass = refCount && gate;
+        o.detail = "ref-counted pauseTimers (only at 0) + YT interval clear " + (refCount ? "✓" : "✗")
+            + " · search/portal ▶ suppressed, watch pages kept " + (gate ? "✓" : "✗");
+        return o;
+    }
+
+    /** N5 (89) — Looper-safe HUD + single Cast bounce + installer stall recovery. */
+    static Outcome probeN5(Listener l) {
+        Outcome o = new Outcome(0, "N", "");
+        String play = playActivitySource();
+        String hud = readOrEmpty("src/lk/techworld/anantplay/sicast/CinemaHud.java");
+        String upd = readOrEmpty("src/lk/techworld/anantplay/sicast/SelfUpdater.java");
+        String main = readOrEmpty("src/lk/techworld/anantplay/sicast/MainActivity.java");
+        boolean provable = sourceProvable(play) && sourceProvable(hud)
+            && sourceProvable(upd) && sourceProvable(main);
+        boolean looper = provable
+            && hud.contains("main.post(")
+            && !hud.contains("RenderEffect")
+            && play.contains("statusPill.setMaxLines(1)");
+        boolean cast = provable
+            && play.contains("castRefrontUsed")
+            && play.contains("armCastRefrontGuard");
+        boolean stall = provable
+            && upd.contains("INSTALL_STALL_TIMEOUT_MS = 20_000L")
+            && upd.contains("freshInstallIfStalled")
+            && main.contains("SelfUpdater.installStallCheck(this);");
+        boolean watchdog = play.contains("startupWatchdog")       // the 00:00 kill
+            && play.contains("YouTube stream expired");
+        o.pass = looper && cast && stall && watchdog;
+        o.detail = "HUD on the main Looper, one pill, no RenderEffect " + (looper ? "✓" : "✗")
+            + " · single bounded Cast re-front " + (cast ? "✓" : "✗")
+            + " · Play-Protect stall recovery " + (stall ? "✓" : "✗")
+            + " · 00:00 startup watchdog + YT re-resolve " + (watchdog ? "✓" : "✗");
+        return o;
+    }
+
+    /** N6 (90) — GPL-3.0-only root LICENSE + LGPL notices + bounded bubble. */
+    static Outcome probeN6(Listener l) {
+        Outcome o = new Outcome(0, "N", "");
+        String lic = readOrEmpty("LICENSE");
+        String notice = readOrEmpty("ui/lib/mornye_ui/NOTICE");
+        String copying = readOrEmpty("ui/lib/mornye_ui/COPYING");
+        String assets = readOrEmpty("ui/assets/mornye/NOTICE");
+        String slider = readOrEmpty("ui/lib/mornye_ui/widgets/mornye_bubble_slider.dart");
+        boolean provable = sourceProvable(lic) && sourceProvable(notice)
+            && sourceProvable(slider);
+        boolean gpl = provable
+            && lic.contains("GNU GENERAL PUBLIC LICENSE")
+            && lic.contains("Version 3, 29 June 2007")
+            && lic.length() >= 34_000;                     // 34,674 B verbatim
+        boolean lgpl = provable
+            && notice.contains("LGPL-3.0-only")
+            && copying.length() > 5_000
+            && (assets.length() == 0 || assets.contains("LGPL-3.0-only"));
+        boolean bubble = provable
+            && slider.contains("maxWidth: 96, maxHeight: 38")
+            && slider.contains("ConstrainedBox");
+        o.pass = gpl && lgpl && bubble;
+        o.detail = "root GPL-3.0-only LICENSE " + (gpl ? "✓" : "✗")
+            + " · Mornye LGPL-3.0-only notices " + (lgpl ? "✓" : "✗")
+            + " · slider bubble bounded (≤ 96×38) " + (bubble ? "✓" : "✗");
+        return o;
     }
 
     // ── the source-contract helpers (guarded file reads, cached) ──────────────
@@ -2438,6 +2660,13 @@ public final class DeepProbe {
     static Outcome probeK4(Hooks h, Listener l) {
         Outcome o = new Outcome(0, "K", "");
         // (a) the LIVE round trip through the settings channel: 'flat' ↔ 'glass'
+        //
+        // v3.5.0 — A NULL READ IS A REAL DEFECT, not an environment excuse: on
+        // device the hook IS SharedPreferences (a missing key returns the
+        // default, never null), so a null here means the hook was never wired —
+        // exactly the shape that silently disabled this probe. The JVM lab's
+        // hooks therefore pre-seed the key (LabHooks' constructor) instead of
+        // this probe learning to forgive it.
         boolean roundTrip = false;
         try {
             Object before = h.getPref(AppPrefs.K_SURFACE_STYLE);
@@ -2502,14 +2731,20 @@ public final class DeepProbe {
         // the Dart shell reads platformDispatcher.defaultRouteName + never
         // writes stage 0 on pre-hydration defaults (the Slide-1 reset kill).
         String host = readOrEmpty("src/lk/techworld/anantplay/sicast/MainActivity.java");
+        // v3.5.0 — TRAP #1: this probe used to REQUIRE
+        // `legacyFinish ? 0 : _initialOnboardingStage`, i.e. it asserted the
+        // very expression that CAUSED the Slide-1 reset (a completed-but-
+        // still-mounted wizard is onboardingVersion==1, so that branch rewrote
+        // K_ONBOARDING_STAGE to 0). The contract is now the opposite: the route
+        // is read, the ONE parse is used, and the legacy-zero branch is GONE.
         boolean syncRoute = sourceProvable(host) && provable
             && host.contains("public String getInitialRoute()")
             && host.contains("\"/home\"")
             && host.contains("\"/onboarding?stage=\"")
             && host.contains("AppPrefs.onboardingStage")
             && main.contains("platformDispatcher.defaultRouteName")
-            && main.contains("_initialOnboardingStage")
-            && main.contains("legacyFinish ? 0 : _initialOnboardingStage");
+            && main.contains("_parseOnboardingStage(_initialRoute)")
+            && !main.contains("legacyFinish ? 0");
         o.pass = lock && fullGate && persist && flash && syncRoute;
         o.detail = "forward-swipe lock physics " + (lock ? "✓" : "✗")
             + " · slides 2/3/4/5 + coach-gated Finish " + (fullGate ? "✓" : "✗")

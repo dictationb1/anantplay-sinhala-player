@@ -76,9 +76,21 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   // v3.4.6.d — per-slide demo replay counters (tap the hero = replay demo).
   int _demoReplay = 0;
 
+  // v3.5.0 — TRAP #1: the wizard is the STAGE OWNER. Every slide it shows is
+  // mirrored to the native authority (which commits it synchronously), and the
+  // shell re-reads that authority on every resume — so a route resume, a
+  // process recreate or a Settings round-trip can never resurrect a stale
+  // Slide 1. (The read side is `_page`, seeded from the persisted stage once;
+  // there is deliberately no cached persisted-stage getter to drift.)
+
   @override
   void initState() {
     super.initState();
+    // v3.5.0 — seed the native authority with the slide we are about to show
+    // (post-frame, so the first frame renders before any channel write).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppState.of(context).scope.setOnboardingStage(_page);
+    });
     WidgetsBinding.instance.addObserver(this);
     _requeryStatus();
     _requeryOfficialVersion();
@@ -152,9 +164,40 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       // once in initState) and NEVER resets _page. The stage was persisted at
       // EVERY page change AND below, right before any settings page opened, so
       // this resume is a pure re-query — the wizard stays on its slide.
+      // v3.5.0 — TRAP #1: and when the shell's settings mirror is STALE (a
+      // coach finish / a Settings write landed while we were backgrounded),
+      // the native authority re-answers and the PageView is lifted to it —
+      // never back to Slide 1, only to the real persisted slide.
+      _requeryStage();
       _requeryStatus();
       _requeryOfficialVersion();
     }
+  }
+
+  /// v3.5.0 — TRAP #1: reconcile the live slide with the native authority on
+  /// every resume. Bounded and guarded: it only ever MOVES the wizard to the
+  /// slide the authority reports (the persisted truth), never backwards past a
+  /// granted gate, and a null/absent answer leaves the wizard untouched.
+  Future<void> _requeryStage() async {
+    final int? native = await AnantPlay.instance.onboardingStageQuery();
+    if (!mounted || native == null) return;
+    final int target = native.clamp(0, 5);
+    if (target == _page) return;
+    if (target > _page && forwardBlocked(_page, _status)) return;  // the gate wins
+    // ---- the _page != PageController.page desync guard -------------------
+    // `_page` is the gate index, but PageController.page is what the viewport
+    // actually renders. A forward-arrival rejection calls jumpToPage(_page),
+    // so the two can legitimately differ by the time a resume lands; syncing
+    // only `_page` would then leave the visible slide stale (and the next
+    // onPageChanged would overwrite it). Lift the CONTROLLER first, then the
+    // index — both on the same frame.
+    if (_pages.hasClients) {
+      final double? live = _pages.page;
+      if (live == null || live.round() != target) {
+        _pages.jumpToPage(target);
+      }
+    }
+    setState(() => _page = target);
   }
 
   /// v3.4.6.l — the pre-leave persistence: called right before any callback
@@ -244,9 +287,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   /// The honest little hint that the slide's grant is still missing.
+  /// v3.5.0 — the warning KIND (amber warning icon) is stated explicitly:
+  /// the old default rendered the SUCCESS check glyph for a warning line
+  /// (the 03:23 field-report defect: a checkmark telling the user to fix
+  /// something). The kind carries the icon — the message stays neutral.
   void _announceForwardLock() {
     showMornyeGlassNotification(context,
-        message: "Grant this slide's permission to continue");
+        message: "Grant this slide's permission to continue",
+        kind: MornyeGlassNotificationKind.warning);
   }
 
   void _finish() {
@@ -561,8 +609,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         children: [
           _badge(
               _officialVersionLive.isEmpty
-                  ? 'AnantPlay Installed ✓'
-                  : 'AnantPlay v$_officialVersionLive Installed ✓',
+                  ? 'AnantPlay Installed'
+                  : 'AnantPlay v$_officialVersionLive Installed',
               const Color(0xFF63D668)),
           const SizedBox(height: 10),
           _pill(label: 'Continue', onTap: () => _go(2)),
@@ -627,7 +675,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _badge('Enabled ✓', const Color(0xFF63D668)),
+          _badge('Enabled', const Color(0xFF63D668)),
           const SizedBox(height: 10),
           _pill(label: 'Continue', onTap: onContinue),
         ],
@@ -697,7 +745,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   ],
                 ),
                 child: _pill(
-                  label: '✓ Finish',
+                  label: 'Finish',
                   onTap: _finish,
                   prominent: true,
                   icon: mi.Icons.check_rounded,
@@ -722,7 +770,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       ),
                       icon: const Icon(mi.Icons.lock_rounded,
                           size: 18, color: Color(0x597FCDD0)),
-                      label: const Text('✓ Finish',
+                      label: const Text('Finish',
                           style: TextStyle(
                               fontSize: 15, fontWeight: FontWeight.w600)),
                     ),
@@ -937,13 +985,20 @@ class _StabilityRow extends StatelessWidget {
           granted
               ? Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Text(
-                    'Enabled ✓',
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(mi.Icons.check_rounded, size: 14, color: color),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Enabled',
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
                 )
               : TextButton(

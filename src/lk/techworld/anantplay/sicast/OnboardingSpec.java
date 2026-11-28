@@ -77,12 +77,12 @@ final class OnboardingSpec {
 
     /** Stage 2 — the honest notification status line. */
     static String notifStatus(int sdkInt, boolean granted) {
-        if (sdkInt < 33) return "Not required ✓";
-        return granted ? "Granted ✓" : "Not enabled";
+        if (sdkInt < 33) return "Not required";
+        return granted ? "Granted" : "Not enabled";
     }
 
     /** Stage 3 — the honest overlay status line (re-queried, never assumed). */
-    static String overlayStatus(boolean granted) { return granted ? "Granted ✓" : "Not enabled"; }
+    static String overlayStatus(boolean granted) { return granted ? "Granted" : "Not enabled"; }
 
     /**
      * Stage 4 — the TRUTHFUL background-stability line: Verified / User confirmed /

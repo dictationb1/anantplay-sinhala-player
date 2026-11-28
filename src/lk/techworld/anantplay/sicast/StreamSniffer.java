@@ -92,9 +92,13 @@ public final class StreamSniffer {
         String host = hostOf(url);
         if (host.isEmpty()) return false;
         for (String d : AD_DOMAINS) if (host.equals(d) || host.endsWith("." + d)) return true;
-        return host.startsWith("ads.") || host.startsWith("ad.")
+        if (host.startsWith("ads.") || host.startsWith("ad.")
             || host.startsWith("tracker.") || host.startsWith("tracking.")
-            || host.startsWith("analytics.") || host.startsWith("telemetry.");
+            || host.startsWith("analytics.") || host.startsWith("telemetry.")) return true;
+        // v3.5.0 — THE REAL RULESET (Blueprint §13.2): the bundled EasyList
+        // domain list + the OTA adRules lane answer the exact-domain and
+        // domain-suffix match (AdBlockEngine lazily loads once per process).
+        return AdBlockEngine.blocked(url);
     }
 
     /** Classify a URL (+ optional Content-Type) → the stream kind, or null when

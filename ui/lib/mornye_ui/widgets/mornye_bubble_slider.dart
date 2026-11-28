@@ -23,6 +23,15 @@
 // invisible 64-wide THUMB ANCHOR (the same 10–90 % lane fraction the old
 // bubble used), the follower hangs its bottom-center off that anchor's
 // top-center, and the bubble only exists while the drag is live.
+//
+// v3.5.0 — THE GIANT-RED-BOX KILL (01_video 11:09–11:39, 22:03): the app
+// Overlay hands the overlay child the FULL-SCREEN loose BoxConstraints, and
+// a bare CompositedTransformFollower passes them straight through — so the
+// accent Container could inflate to the whole screen behind its border radius
+// (the giant translucent red box seen on the real phone). The follower child
+// is now a Positioned(left: 0, top: 0) + ConstrainedBox(maxWidth 96,
+// maxHeight 38) pair, so the bubble is ALWAYS exactly its own pill size and
+// NEVER receives tight full-screen constraints from the Overlay.
 import 'package:material_ui/material_ui.dart' hide Icons;
 
 /// A slider whose value bubble pops up above the thumb while dragging.
@@ -129,13 +138,24 @@ class _MornyeBubbleSliderState extends State<MornyeBubbleSlider> {
           // anchor, followerAnchor bottomCenter on the pill, an 8 dp lift,
           // and showWhenUnlinked: false (a dead anchor never strands the
           // bubble in the overlay).
-          overlayChildBuilder: (context) => CompositedTransformFollower(
-            link: _thumbLink,
-            targetAnchor: Alignment.topCenter,
-            followerAnchor: Alignment.bottomCenter,
-            showWhenUnlinked: false,
-            offset: const Offset(0, -8),
-            child: IgnorePointer(
+          //
+          // v3.5.0 — THE COMPACT-SIZE GUARD: the app Overlay's loose
+          // full-screen constraints end at the Positioned + ConstrainedBox
+          // pair below, so the pill renders at exactly its own size (≤ 96
+          // × 38 dp) and can never inflate into a giant red overlay box.
+          overlayChildBuilder: (context) => Positioned(
+            left: 0,
+            top: 0,
+            child: CompositedTransformFollower(
+              link: _thumbLink,
+              targetAnchor: Alignment.topCenter,
+              followerAnchor: Alignment.bottomCenter,
+              showWhenUnlinked: false,
+              offset: const Offset(0, -8),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                    maxWidth: 96, maxHeight: 38),
+                child: IgnorePointer(
               child: TweenAnimationBuilder<double>(
                 tween: Tween<double>(begin: 0.6, end: 1.0),
                 duration: const Duration(milliseconds: 250),
@@ -174,10 +194,15 @@ class _MornyeBubbleSliderState extends State<MornyeBubbleSlider> {
                       ),
                     ),
                   ),
+                  ),
                 ),
               ),
             ),
           ),
+          ),  // ── end of the overlay bubble ──
+          // The Positioned + ConstrainedBox compact-size guard wraps the
+          // follower, so the pill is always its own ≤ 96 × 38 dp
+          // size — never a giant red overlay box.
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.center,
@@ -210,7 +235,7 @@ class _MornyeBubbleSliderState extends State<MornyeBubbleSlider> {
               ),
             ],
           ),
-        );
+        );   // OverlayPortal + the return statement, together
       },
     );
   }

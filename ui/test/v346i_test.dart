@@ -301,7 +301,7 @@ void main() {
       expect(ob.contains("'Allow App Updates'"), isTrue);
       expect(ob.contains("'Continue'"), isTrue);
       expect(ob.contains('_StabilityCard'), isTrue);
-      expect(ob.contains("'Enabled ✓'"), isTrue);
+      expect(ob.contains("'Enabled'"), isTrue);
       expect(ob.contains("'Enable'"), isTrue);
     });
 
@@ -359,28 +359,28 @@ void main() {
   });
 
   group('v3.4.6.i — version identity', () {
-    test('pubspec is 3.4.6+30419 (pure integer build)', () {
+    test('pubspec is 3.5.0+30500 (pure integer build)', () {
       final pubspec = repo('pubspec.yaml');
       expect(
-          RegExp(r'^version: 3\.4\.6\+30419$', multiLine: true)
+          RegExp(r'^version: 3\.5\.0\+30500$', multiLine: true)
               .hasMatch(pubspec),
           isTrue);
     });
 
-    test('AppInfo declares 3.4.6.m / 30419', () {
+    test('AppInfo declares 3.5.0 / 30500', () {
       final appInfo =
           repo('../src/lk/techworld/anantplay/sicast/AppInfo.java');
-      expect(appInfo.contains('"3.4.6.m"'), isTrue);
-      expect(appInfo.contains('30419'), isTrue);
+      expect(appInfo.contains('"3.5.0"'), isTrue);
+      expect(appInfo.contains('30500'), isTrue);
     });
 
-    test('docs/latest.json stays at the LIVE 3.4.6.l / 30418 tier', () {
+    test('docs/latest.json stays at the LIVE 3.4.6.m / 30419 tier', () {
       final latest = repo('../docs/latest.json');
-      // v3.4.6.m — the LIVE tier is 3.4.6.l / 30418 (this branch NEVER
-      // touches latest.json; the release workflow rewrites it to .m / 30419
-      // only when v3.4.6.m ships).
-      expect(latest.contains('"version":"3.4.6.l"'), isTrue);
-      expect(latest.contains('"code":30418'), isTrue);
+      // v3.5.0 — the LIVE tier is 3.4.6.m / 30419 (this branch NEVER
+      // touches latest.json; the release workflow rewrites it to 3.5.0 /
+      // 30500 only when v3.5.0 ships).
+      expect(latest.contains('"version":"3.4.6.m"'), isTrue);
+      expect(latest.contains('"code":30419'), isTrue);
     });
 
     test('the bridge exposes the raw getString/getInt lanes', () {

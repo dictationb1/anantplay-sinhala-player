@@ -179,10 +179,21 @@ public class PlayActivity extends Activity {
         launchNative(c, url, title, headersJson, test, 0L);
     }
 
-    /** v3.4.6.j — the one native Cinema launch lane every caller shares. */
+    /** v3.4.6.j — the one native Cinema launch lane every caller shares.
+     *  v3.5.0 — the launch ALSO deep-freezes the browser WebView (the movie
+     *  owns the screen; Chromium's timers/media/loads stop NOW — Blueprint
+     *  A1/B1/B2 + Guardrail #6's ref-counted pauseTimers contract). */
     static void launchNative(android.content.Context c, String url, String title,
                              String headersJson, boolean test, long startMs) {
+        // v3.5.0 — THE EMPTY-URL GUARD (19:05 field audit: an empty/cancelled
+        // Play-URL dialog launched a spinning player): a blank or whitespace
+        // url NEVER opens the player — dead taps are refused right here.
+        if (!test && (url == null || url.trim().isEmpty())) {
+            Diag.w("player", "refused a blank play url (cancelled/empty dialog)");
+            return;
+        }
         try {
+            try { MainActivity.freezeBrowserForPlayback(c); } catch (Throwable ignored) { }
             android.content.Intent i = new android.content.Intent(c, PlayActivity.class)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
                             | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -214,6 +225,12 @@ public class PlayActivity extends Activity {
      */
     static void launchBal(android.content.Context c, String url, String title,
                           String headersJson, boolean test, long startMs) {
+        // v3.5.0 — the same empty-url guard as launchNative (never a spinning
+        // player from a cancelled dialog).
+        if (!test && (url == null || url.trim().isEmpty())) {
+            Diag.w("player", "refused a blank cast url (empty payload)");
+            return;
+        }
         android.content.Intent i = new android.content.Intent(c, PlayActivity.class)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
                         | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -334,6 +351,8 @@ public class PlayActivity extends Activity {
      *  v3.2.0: the pill is also the JUNK-TITLE search entry (tapping it on a
      *  junk-title state opens the movie-title search dialog). */
     private TextView statusPill;
+    /** v3.5.0 — the dedup cache for the per-tick subtitle setText (A5). */
+    private String lastSubText;
 
     private Typeface siFont;
     /** v3.4.0 - the REAL 600 weight (was a synthetic bold of the 400 face). */
@@ -440,6 +459,41 @@ public class PlayActivity extends Activity {
     private int statusInset, navInset;
     /** The 403 recovery leg: one automatic retry, then the honest error card. */
     private boolean triedHeaderRecovery;
+    /** v3.5.0 — one YouTube re-resolve per session (never a re-resolve loop). */
+    private boolean ytReResolved;
+    /** v3.5.0 — the bounded startup watchdog (the 00:00-spin kill). */
+    static final long STARTUP_STALL_MS = 25_000L;
+    private boolean startupReady, startupErrored;
+    private final Runnable startupWatchdog = new Runnable() {
+        @Override public void run() {
+            if (startupReady || startupErrored || isFinishing()) return;
+            long pos = player == null ? 0 : player.getCurrentPosition();
+            if (pos > 1500L) return;                     // real progress: not a stall
+            startupErrored = true;
+            String why = (url == null || url.isEmpty())
+                ? "no stream URL was resolved (the ad-free extractor returned nothing)"
+                : "no frame after " + (STARTUP_STALL_MS / 1000L) + " s at 00:00";
+            holdUntil = 0;
+            showError("Stream did not start — " + why);
+            Troubleshooter.record("PLAYER", "startup watchdog: " + why);
+            updateSnapshot();
+        }
+    };
+
+    /** v3.5.0 — (re)arm the bounded startup watchdog for THIS media item. */
+    private void startStartupWatchdog() {
+        startupErrored = false;
+        startupReady = false;
+        main.removeCallbacks(startupWatchdog);
+        main.postDelayed(startupWatchdog, STARTUP_STALL_MS);
+    }
+
+    /** A short single-line brief for a message (never a newline in the pill). */
+    static String brief(String s, int max) {
+        if (s == null) return "";
+        String one = s.replace('\n', ' ').replace('\r', ' ').trim();
+        return one.length() <= max ? one : one.substring(0, max) + "…";
+    }
     private Map<String, String> httpHeaders;
 
     // ── v3.4.1 — the DLNA relay ladder + the TRANSITIONING hold (defects #1 & #2) ──
@@ -608,6 +662,13 @@ public class PlayActivity extends Activity {
         if (titleIsJunk) promptJunkTitle();         // v3.4.1 — the 1-tap intro prompt
         startPlayback();                            // ← the missing engine start
         startTicker();                              // HUD clock + /status pump
+        // v3.5.0 — THERMAL GUARD (Blueprint §10 + Guardrail #7): the
+        // PowerManager listener arms once per activity; the 1 Hz ticker
+        // polls ThermalGuard.level() (headroom pre-empt at < 0.40, resolution
+        // NEVER touched unless the user opted into K_THERMAL_AUTO_PROTECT).
+        try { ThermalGuard.start(this); } catch (Throwable t) {
+            Diag.w("thermal", "guard start: " + t);
+        }
         applyVolumeBoost();
         armSleepTimer(AppPrefs.sleepTimerMs(prefs));
         Troubleshooter.record("PLAYER", "launch source=" + launchSource()
@@ -705,6 +766,7 @@ public class PlayActivity extends Activity {
         }
         String json = i.getStringExtra("castJson");   // the real /play payload
         if (json != null) {
+            noteCastLaunch();   // v3.5.0 — the bounce-back guard arms here
             Map<String, Object> m = null;
             try { m = Cue.statusOf(json); } catch (Exception e) { Diag.w("player", "cast json: " + e); }
             if (m != null) {
@@ -748,11 +810,67 @@ public class PlayActivity extends Activity {
         }
     }
 
-    /** v3.4.2 — persist the playhead whenever the player leaves the foreground. */
+    /** v3.4.2 — persist the playhead whenever the player leaves the foreground.
+     *  v3.5.0 — THE DLNA CAST BOUNCE-BACK GUARD (17:35–18:52 field audit):
+     *  Official AnantPlay's Cast Remote yanks focus back right after our
+     *  launch. If onPause() fires within 1.5 s of the cast launch while we
+     *  are NOT finishing and the screen is interactive, we re-front the
+     *  player ONCE through the BAL PendingIntent lane — the Remote cannot
+     *  steal the movie screen on the first exchange (its later voluntary
+     *  opens stay untouched). */
     @Override
     protected void onPause() {
         super.onPause();
         saveHistory();
+        armCastRefrontGuard();
+    }
+
+    // ── v3.5.0 — the single-shot cast bounce-back guard ────────────────────
+    /** The uptime ms of the most recent cast launch (0 = none). */
+    private long lastCastLaunchAtMs;
+    /** True after the guard re-fronted once (never a loop). */
+    private boolean castRefrontUsed;
+
+    /** Record that THIS instance was opened by a cast (called from the cast lanes). */
+    void noteCastLaunch() {
+        lastCastLaunchAtMs = android.os.SystemClock.uptimeMillis();
+        castRefrontUsed = false;
+    }
+
+    private void armCastRefrontGuard() {
+        try {
+            if (lastCastLaunchAtMs <= 0 || castRefrontUsed) return;
+            long since = android.os.SystemClock.uptimeMillis() - lastCastLaunchAtMs;
+            if (since > 1500 || since < 0) return;
+            if (isFinishing()) return;
+            android.view.Display d = getWindowManager().getDefaultDisplay();
+            if (d != null && d.getState() != android.view.Display.STATE_ON) return;
+            castRefrontUsed = true;
+            Diag.i("player", "cast bounce-back guard: re-fronting once ("
+                + since + " ms after the cast launch)");
+            Troubleshooter.record("CAST", "DLNA bounce-back guard fired — PlayActivity re-fronted ONCE "
+                + since + " ms after the cast launch (the Remote cannot yank the movie screen)");
+            android.content.Context c = this;
+            android.os.Handler h = main;
+            h.postDelayed(() -> {
+                try {
+                    android.content.Intent i = new android.content.Intent(c, PlayActivity.class)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                    | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                    | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                    android.app.PendingIntent pi = android.app.PendingIntent.getActivity(
+                            c, 0x6B71, i,
+                            android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                                    | android.app.PendingIntent.FLAG_IMMUTABLE,
+                            MainActivity.balAllowedOptions());
+                    pi.send();
+                } catch (Throwable t) {
+                    Diag.w("player", "bounce-back re-front: " + t);
+                }
+            }, 250);
+        } catch (Throwable t) {
+            Diag.w("player", "bounce-back guard: " + t);
+        }
     }
 
     @Override
@@ -842,6 +960,7 @@ public class PlayActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        main.removeCallbacks(startupWatchdog);   // v3.5.0 — never leak
         finished = true;
         saveResumePoint();   // v3.1.0 — Auto-Resume: keep the last position before teardown
         saveHistory();       // v3.4.2 — the Home Continue-watching row learns this title
@@ -1014,7 +1133,24 @@ public class PlayActivity extends Activity {
             //     origin host or a same-site suffix of it (StreamHttpConfig.scopedCookie),
             //     so Origin A's credential can never reach an unrelated Host B.
             final boolean viaRelay = relayInfo != null && relayInfo.isRelay;
-            DataSource.Factory cookieLayer = new ResolvingDataSource.Factory(http, spec -> {
+            // v3.5.0 — TRAP #2: THE REAL HTTP STACK PICK. When K_NET_ENGINE is
+            // "auto" AND the GMS Cronet provider has landed, the inner factory
+            // is the Media3 CronetDataSource (Chromium's stack, HTTP/3 capable)
+            // instead of DefaultHttpDataSource. The Cookie/Relay resolving layer
+            // below is IDENTICAL on both lanes — only the transport differs, so
+            // the 403 ladder and the per-host cookie scoping keep their exact
+            // semantics. A not-yet-ready provider simply keeps the classic lane.
+            DataSource.Factory innerHttp = http;
+            try {
+                androidx.media3.datasource.DataSource.Factory cronet = cronetFactoryOrNull();
+                if (cronet != null) {
+                    innerHttp = cronet;
+                    Diag.i("player", "HTTP lane: Cronet (GMS provider, user K_NET_ENGINE=auto)");
+                }
+            } catch (Throwable t) {
+                Diag.w("player", "cronet lane: " + t);
+            }
+            DataSource.Factory cookieLayer = new ResolvingDataSource.Factory(innerHttp, spec -> {
                 try {
                     // v3.4.3 — QA-0025: a DASH/HLS segment the manifest referenced
                     // RELATIVELY lands on the relay host WITHOUT the base64 origin
@@ -1073,6 +1209,13 @@ public class PlayActivity extends Activity {
             // call; the builder-lane variant is applied below for the day a
             // media3 exposes it.)
             CodecPolicy.applyHardwareFirst(hardwareRenderers);
+            // v3.5.0 — TRAP #2: the REAL FFmpeg AUDIO extension (AC3/EAC3/DTS/
+            // TrueHD/ALAC). Reflective + honest: only flips the renderers mode
+            // when org.jellyfin.media3:media3-ffmpeg-decoder is really on the
+            // classpath AND its JNI library answered — otherwise a pure no-op.
+            // VIDEO stays strictly on hardware MediaCodec (the extension is
+            // consulted only where the platform has no decoder at all).
+            CodecPolicy.applyFfmpegAudio(hardwareRenderers);
             // v3.4.6.l — the AUDIO SESSION: claimed once per build so the clamped
             // LoudnessEnhancer attaches to THIS player's own sink (the v3.4.0 bus
             // buzz kill; see applyVolumeBoost). A rebuild (retry ladder) first
@@ -1093,7 +1236,13 @@ public class PlayActivity extends Activity {
                     ? C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
                     : C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
                 .setLoadControl(new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(30_000, 60_000, 2_500, 5_000)
+                    // v3.5.0 — THE NETWORK-CLASS PROFILE (Blueprint §11.1):
+                    // Wi-Fi 30/60/2.5/5 · 5G 20/45/2/4 · 4G 15/30/1.5/4 ·
+                    // Low-data 10/20/1/3 — re-derived at every playback start.
+                    .setBufferDurationsMs(NetProfiles.current(this).minBufferMs,
+                        NetProfiles.current(this).maxBufferMs,
+                        NetProfiles.current(this).playbackBufferMs,
+                        NetProfiles.current(this).rebufferMs)
                     .build())
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(data))
                 .setHandleAudioBecomingNoisy(true)
@@ -1103,6 +1252,14 @@ public class PlayActivity extends Activity {
             // (reflective: a guarded no-op on media3 1.11.1 — see CodecPolicy).
             CodecPolicy.applyHardwareFirst(playerBuilder);
             player = playerBuilder.build();
+            // v3.5.0 — TRAP #2: the REAL network-engine lane. K_NET_ENGINE
+            // ("auto" | "classic") now decides something: "auto" starts the GMS
+            // Cronet provider install ONCE per process (CronetBridge, async,
+            // reflective) and every later MediaSource uses the Cronet
+            // DataSource; "classic" keeps DefaultHttpDataSource. The 403 relay,
+            // the per-host cookies and the Range/Referer headers are identical
+            // on both lanes — only the HTTP stack differs.
+            prepareNetworkEngine();
             try { player.setAudioSessionId(audioSessionId); } catch (Throwable ignored) { }
             player.setWakeMode(C.WAKE_MODE_LOCAL);
             applyVolumeBoost();
@@ -1239,6 +1396,53 @@ public class PlayActivity extends Activity {
                             return;
                         }
                     }
+                    // ── v3.5.0 — TRAP #2: THE "00:00 SPIN" KILLER ──────────────
+                    // A YouTube InnerTube URL is THE canonical expiring source:
+                    // the googlevideo URL carries a signature that dies with the
+                    // extractor session, so a 403 arrives seconds into playback
+                    // and the v3.4.6 ladder above had no YouTube lane (the
+                    // recovery retry re-attempts the SAME dead URL, the card
+                    // never appears, and the player sits at 00:00 forever).
+                    // The honest lane: invalidate the extractor's cache entry,
+                    // re-resolve ONCE from InnerTube with the NEW headers, and
+                    // resume at the saved position. If the re-resolve fails, the
+                    // existing error card renders — never an infinite spin.
+                    String vid = YouTubeExtractor.videoIdOf(url);
+                    if (vid != null && !ytReResolved) {
+                        ytReResolved = true;
+                        hold();
+                        flash("YouTube link expired — re-resolving the ad-free stream…");
+                        Diag.i("yt", "403/expired googlevideo URL — re-extract " + vid);
+                        final long resumeAt = pos;
+                        new Thread(() -> {
+                            try {
+                                YouTubeExtractor.invalidate(vid);
+                                YouTubeExtractor.Result r = YouTubeExtractor.extract(vid);
+                                String fresh = r.hd != null ? r.hd.url
+                                        : (r.lowData != null ? r.lowData.url : "");
+                                if (fresh.isEmpty()) throw new IllegalStateException("no muxed format");
+                                main.post(() -> {
+                                    url = fresh;
+                                    mime = null;
+                                    dashFlag = false;
+                                    httpHeaders = null;
+                                    relayInfo = null;
+                                    relayStage = 0;
+                                    Troubleshooter.record("YT", "expired stream re-resolved (" + vid + ")");
+                                    rebuildAt(resumeAt);
+                                    updateSnapshot();
+                                });
+                            } catch (Throwable t2) {
+                                Diag.w("yt", "re-resolve failed: " + t2);
+                                main.post(() -> {
+                                    showError("YouTube stream expired and could not be re-resolved ("
+                                        + BridgeApi.brief(String.valueOf(t2), 90) + ")");
+                                    updateSnapshot();
+                                });
+                            }
+                        }, "si-yt-resolve").start();
+                        return;
+                    }
                     showError(e.getErrorCodeName() + (code > 0 ? " · HTTP " + code : "")
                         + (e.getCause() == null ? "" : " · " + e.getCause().getMessage()));
                     diagnoseStreamFailure(e, pos);   // v2.3.0: DoH ISP-block check + retry advice
@@ -1252,11 +1456,30 @@ public class PlayActivity extends Activity {
                     if (enFallbackOn && cues.isEmpty()) renderFallbackEnglish(g);   // the stream's own CC
                 }
             });
+            // v3.5.0 — TRAP #2: A BLANK / NON-HTTP SOURCE IS REFUSED BEFORE A
+            // MEDIA ITEM IS BUILT. The 00:00 spin had two shapes: an expired
+            // googlevideo URL (handled by the re-resolve lane above) and an
+            // EMPTY string reaching Uri.parse (the dock pushed a "yt" frame with
+            // url="" when InnerTube refused the video). An empty media item
+            // never errors — it just sits at 00:00 forever. Refuse it loudly.
+            if (url == null || !url.regionMatches(true, 0, "http", 0, 4)) {
+                throw new IllegalStateException(
+                    "refused a non-http source — nothing to play (url="
+                        + (url == null ? "null" : "'" + brief(url, 60) + "'") + ")");
+            }
             MediaItem item = MediaItem.fromUri(Uri.parse(url));
             if (mime != null && !mime.isEmpty())
                 item = item.buildUpon().setMimeType(mime).build();
             player.setMediaItem(item);
             player.prepare();
+            // v3.5.0 — TRAP #2: THE STARTUP WATCHDOG (never an infinite 00:00).
+            // A source that neither reaches READY nor raises an error inside
+            // STARTUP_STALL_MS (an expired URL that hangs, a dead CDN, a stalled
+            // manifest) used to sit at 00:00 indefinitely. The watchdog raises
+            // the honest error card ONCE (guarded by startupReady/startupErrored
+            // so a healthy session is never touched, and armed ONLY after the
+            // media item exists — a refused source can never arm it).
+            startStartupWatchdog();
             if (startAt > 10000 && !live) player.seekTo(startAt);   // Cast.play's castAt carry-on
             else if (!live && AppPrefs.autoResume(prefs)) {
                 // v3.1.0 — Auto-Resume Last Position (Playback settings): a
@@ -1352,6 +1575,57 @@ public class PlayActivity extends Activity {
     }
 
     /**
+     * v3.5.0 — TRAP #2: resolve the HTTP lane for THIS session.
+     *
+     * <p>{@code K_NET_ENGINE} was a ZERO-EFFECT toggle in the v3.5.0 delta (the
+     * Setting existed, no engine did). It is real now:
+     * <ul>
+     *   <li>{@code auto} → {@link CronetBridge#prepare(true)} starts the GMS
+     *       Cronet provider install on a daemon thread; when it has landed (or
+     *       the process already installed it) the MediaSource factory is rebuilt
+     *       around the Cronet DataSource, so the NEXT playback start rides
+     *       Chromium (HTTP/3 capable). This session continues on the classic
+     *       lane so playback NEVER waits on an install;</li>
+     *   <li>{@code classic} → no reflection, no thread, DefaultHttpDataSource —
+     *       an honest, auditable choice.</li>
+     * </ul>
+     * Guarded end to end: any failure leaves the classic lane intact.
+     */
+    private void prepareNetworkEngine() {
+        boolean auto;
+        try {
+            auto = !"classic".equals(AppPrefs.netEngine(prefs));
+        } catch (Throwable t) {
+            auto = true;
+        }
+        try {
+            CronetBridge.prepare(auto);
+            Diag.i("player", "net lane: K_NET_ENGINE=" + (auto ? "auto" : "classic")
+                    + " · " + CronetBridge.status());
+        } catch (Throwable t) {
+            Diag.w("player", "net lane prepare: " + t);
+        }
+    }
+
+    /**
+     * v3.5.0 — TRAP #2: the Cronet DataSource factory, wrapped for the SAME
+     * cookie/redirect semantics the classic lane uses. Returns null whenever the
+     * engine is not ready (the caller then keeps DefaultHttpDataSource).
+     */
+    private androidx.media3.datasource.DataSource.Factory cronetFactoryOrNull() {
+        try {
+            Object f = CronetBridge.dataSourceFactory();
+            if (f == null) return null;
+            if (f instanceof androidx.media3.datasource.DataSource.Factory) {
+                return (androidx.media3.datasource.DataSource.Factory) f;
+            }
+        } catch (Throwable t) {
+            Diag.w("player", "cronet factory: " + t);
+        }
+        return null;
+    }
+
+    /**
      * STATE_READY: the seek bar learns the duration; live shows the LIVE mark.
      * v3.4.6.l — THE HONEST DURATION CONTRACT (video_2 05:41, the broken
      * "0:00:16 / 0:00" readout): the total is ONLY ever painted when
@@ -1361,6 +1635,8 @@ public class PlayActivity extends Activity {
      */
     private void onReady() {
         if (player == null) return;
+        startupReady = true;                        // v3.5.0 — the watchdog stands down
+        main.removeCallbacks(startupWatchdog);
         long dur = player.getDuration();
         live = dur == C.TIME_UNSET || player.isCurrentMediaItemLive();
         if (live) {
@@ -2379,7 +2655,12 @@ public class PlayActivity extends Activity {
                     // lang switch + studio change) already set family+bold; the
                     // per-cue render does NOT re-touch the typeface (the v3.1.x
                     // per-cue reset was the bold/garble bug).
-                    subView.setText(text == null ? "" : text);
+                    // v3.5.0 — THE TEXT DEDUP (A5): the per-tick setText only
+                    // fires when the cue text CHANGED — no 4 Hz layout churn.
+                    if (lastSubText == null || !lastSubText.equals(text == null ? "" : text)) {
+                        lastSubText = text == null ? "" : text;
+                        subView.setText(lastSubText);
+                    }
                     subView.setVisibility(View.VISIBLE);
                 } else {
                     subView.setVisibility(View.GONE);
@@ -2404,7 +2685,9 @@ public class PlayActivity extends Activity {
                 // v3.4.6.j — the Auto-Resume cadence is now WALL-CLOCK guarded
                 // (~1 s), independent of the pump rate below.
                 long now = SystemClock.elapsedRealtime();
-                if (now - lastResumeSave >= 1000) {
+                // v3.5.0 — THE 8 s THROTTLE (P4: flash churn kill; the
+                // onPause/onDestroy saveHistory() flushes stay the source of truth).
+                if (now - lastResumeSave >= 8000) {
                     lastResumeSave = now;
                     saveResumePoint();
                 }
@@ -2476,7 +2759,10 @@ public class PlayActivity extends Activity {
             }
             if (hit != null) {
                 String text = hit.si == null || hit.si.isEmpty() ? hit.en : hit.si;
-                subView.setText(text == null ? "" : text);
+                if (lastSubText == null || !lastSubText.equals(text == null ? "" : text)) {
+                    lastSubText = text == null ? "" : text;
+                    subView.setText(lastSubText);
+                }
                 subView.setVisibility(View.VISIBLE);
             } else {
                 subView.setVisibility(View.GONE);
@@ -2487,7 +2773,36 @@ public class PlayActivity extends Activity {
 
     /** v3.4.6.m — startTicker is the public re-arm: the adaptive cadence
      *  (armTicker) decides whether the pump runs at 4 Hz, 1 Hz or parks. */
-    private void startTicker() { armTicker(); }
+    private void startTicker() {
+        armTicker();
+        // v3.5.0 — the 1 Hz thermal poll (Blueprint §10): rides this EXISTING
+        // ticker, so the guard costs zero extra wakeups. The level only ever
+        // degrades COSMETICS (the glass tier); video resolution is untouched
+        // unless the user opted into K_THERMAL_AUTO_PROTECT.
+        main.post(this::pollThermalGuard);
+    }
+
+    /** v3.5.0 — one honest thermal poll on the existing HUD cadence. */
+    private void pollThermalGuard() {
+        if (finished) return;
+        try {
+            ThermalGuard.Level lvl = ThermalGuard.level(this);
+            if (lvl != lastThermalLevel) {
+                lastThermalLevel = lvl;
+                Diag.i("thermal", "level=" + lvl + " (cosmetic degrade only; resolution untouched)");
+                if (lvl != ThermalGuard.Level.NORMAL) {
+                    CinemaHud.announceSubtitles(chrome, main,
+                        "Thermal " + lvl + " — optimising GPU/glass (video quality kept)");
+                }
+            }
+        } catch (Throwable t) {
+            // a thermal read must NEVER touch playback
+        }
+        main.postDelayed(this::pollThermalGuard, 1000L);
+    }
+
+    /** The last thermal level this session painted (dedupe). */
+    private ThermalGuard.Level lastThermalLevel = ThermalGuard.Level.NORMAL;
 
     private void setState(String s, String detail) {
         setState(s, detail, -1);
@@ -2642,7 +2957,10 @@ public class PlayActivity extends Activity {
         statusPill = new TextView(this);
         statusPill.setTextColor(0xFFFDE68A);
         statusPill.setTextSize(12.5f);
-        statusPill.setMaxLines(3);
+        // v3.5.0 — THE SINGLE-LINE PILL (the 16:08/19:05 garbled-banner kill):
+        // ONE compact ellipsized line — two stacked banners never collide again.
+        statusPill.setMaxLines(1);
+        statusPill.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         statusPill.setPadding(dp(14), dp(8), dp(14), dp(8));
         GradientDrawable pillBg = new GradientDrawable();
         pillBg.setColor(0xE60E1424);
@@ -3223,6 +3541,9 @@ public class PlayActivity extends Activity {
             boostFx.setTargetGain(gainMb);
             boostFx.setEnabled(true);
             Diag.i("player", "loudness enhancer +" + (gainMb / 1000d) + " dB (boost " + pct + "%)");
+            // v3.5.0 — THE BRIGHT BOOST READOUT (the dim/garbled 23:56 fix):
+            // a bold #FFFFFF single-line pill, visible even over bright video.
+            main.post(() -> flashBoost(pct));
         } catch (Throwable t) {
             // degrade to the plain bus: never a buzz, never a crash
             boostFx = null;
@@ -4287,6 +4608,19 @@ public class PlayActivity extends Activity {
         notice.setVisibility(View.VISIBLE);
         main.removeCallbacks(hideNotice);
         main.postDelayed(hideNotice, 700);
+    }
+
+    /** v3.5.0 — the Volume-boost readout: bright bold #FFFFFF pill on the
+     *  main looper (the dim readout the 23:56 audit caught is dead). */
+    private void flashBoost(int pct) {
+        try {
+            notice.setText("Volume boost " + pct + "%");
+            notice.setTextColor(0xFFFFFFFF);
+            notice.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            notice.setVisibility(View.VISIBLE);
+            main.removeCallbacks(hideNotice);
+            main.postDelayed(() -> notice.setVisibility(View.GONE), 900);
+        } catch (Throwable ignored) { }
     }
 
     private final Runnable hideNotice = () -> notice.setVisibility(View.GONE);

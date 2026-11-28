@@ -282,6 +282,52 @@ public class MainActivity extends FlutterActivity {
     /** The route queued while the shell EventChannel had no listener. */
     private Map<String, Object> pendingRoute;
 
+    // ══ v3.5.0 — THE ONBOARDING STAGE AUTHORITY (TRAP #1, the Slide-1 reset) ══
+    //
+    // ROOT CAUSE (v3.4.6.m and every earlier "fix" debugged the wrong layer):
+    // the wizard's slide was persisted ONLY on a page change / right before a
+    // system page opened. PlayActivity, the Setup Coach and a plain process
+    // recreate all route through lanes that never persisted anything, and the
+    // Dart shell's cold/warm re-read then restored the LAST persisted slide.
+    // Worse, `ShellRoot`'s post-hydration bootstrap wrote `onboardingVersion==1
+    // ? 0 : _initialOnboardingStage` — and because completion stamps version 2
+    // WHILE the wizard is still mounted, a user who tapped "Run setup guide"
+    // from Settings sits in exactly the `onboardingVersion==1` shape: the next
+    // rebuild (any resume) rewrote the stage to 0 → Slide 1. Two independent
+    // reset paths, one symptom.
+    //
+    // THE AUTHORITY: the stage now has ONE writer of record on the native side
+    // (`noteOnboardingStage`, committed synchronously), the wizard mirrors every
+    // slide it shows, and the shell re-reads it on EVERY resume through the
+    // `onboardingStageQuery` lane so a route change can never resurrect a stale
+    // slide. Pure Java (no android.* types) so the lab compiles and drives it.
+
+    // The state itself lives in OnboardingStage (pure Java, zero android.*
+    // types) so the SAME code the device runs is compiled and driven by the
+    // lab — these three are the android-facing plumbing only.
+
+    /** Clamp a caller-supplied stage into the six-slide range. */
+    static int clampStage(int stage) { return OnboardingStage.clamp(stage); }
+
+    /**
+     * Record the slide the wizard is showing (the ONE in-memory authority the
+     * resume lanes read). Returns the clamped value that was recorded.
+     */
+    static int noteOnboardingStage(int stage) { return OnboardingStage.note(stage); }
+
+    /** True once this process's wizard mirrored a slide. */
+    static boolean onboardingStageKnown() { return OnboardingStage.known(); }
+
+    /**
+     * The stage the shell must resume on. Precedence: the wizard's live report
+     * (same process — always the freshest), the persisted
+     * {@code K_ONBOARDING_STAGE} (cold start), then 0 (a genuine fresh install
+     * with nothing persisted yet). Never a blind zero.
+     */
+    static int resumeOnboardingStage(Integer persisted) {
+        return OnboardingStage.resume(persisted);
+    }
+
     /**
      * v3.4.6.e — ReceiverService.onDestroy's instant status flip: the moment
      * the receiver is fully down, the Home hero card re-renders through the
@@ -293,6 +339,19 @@ public class MainActivity extends FlutterActivity {
         if (a == null) return;
         try { a.main.post(a::pushCastStatus); } catch (Throwable t) {
             Diag.w("cast", "receiver-down push: " + t);
+        }
+    }
+
+    /** v3.5.0 — the handoff freeze: PlayActivity.launchNative calls this so
+     *  the movie's screen-time is Chromium-free (static because the launch
+     *  lane is static; fully guarded, never throws). */
+    static void freezeBrowserForPlayback(android.content.Context c) {
+        try {
+            MainActivity act = instance;
+            WebBrowserView v = act == null ? null : act.browserView;
+            if (v != null) v.freezeDeep();
+        } catch (Throwable t) {
+            Diag.w("web", "handoff freeze: " + t);
         }
     }
 
@@ -862,6 +921,14 @@ public class MainActivity extends FlutterActivity {
     protected void onResume() {
         super.onResume();
         shellResumed = true;   // v3.4.6.g — the in-app route fast path gate
+        // v3.5.0 — THE THAW (Guardrail #6): resumeTimers() ALWAYS runs BEFORE
+        // webView.onResume() the moment the shell becomes visible again.
+        try {
+            WebBrowserView v = browserView;
+            if (v != null) v.thawDeep();
+        } catch (Throwable t) {
+            Diag.w("web", "deep thaw: " + t);
+        }
         pushCastStatus();          // the auto-open overlay re-check reads this live
         // v3.4.6.l — THE OTA RETRY-ON-RESUME (the real-phone "Pending" kill):
         // when the last signed sync is older than 24 h (or never landed),
@@ -888,6 +955,12 @@ public class MainActivity extends FlutterActivity {
         // v3.4.6.d — the installer/updater resumes: if the user just granted
         // install permission in system settings, the pending update or the
         // pending official-APK install resumes automatically.
+        // v3.5.0 — THE STUCK-INSTALLER WATCHDOG (01:51–02:44 field audit): a
+        // committed session whose terminal status never landed (Play Protect
+        // ate the confirm sheet) releases its single-flight lock HERE, so the
+        // gate's Update Now button always opens a fresh session instead of
+        // deadlocking on "Install permission granted — resuming installation…".
+        SelfUpdater.installStallCheck(this);
         SelfUpdater.resumePendingInstall(this);
         // v3.4.6.d — WARM RESUME, still zero-race: a phone left open for hours
         // must notice a release published after it started. checkOnLaunch()
@@ -1017,6 +1090,16 @@ public class MainActivity extends FlutterActivity {
     protected void onPause() {
         super.onPause();
         shellResumed = false;  // v3.4.6.g — casts while backgrounded ride the BAL lane
+        // v3.5.0 — THE WEBVIEW DEEP-FREEZE (Blueprint A1/B1/B2/B8/B9/B10 +
+        // Guardrail #6): the Chromium renderer's timers, media and loads all
+        // stop the moment the shell leaves the foreground — the single
+        // largest avoidable CPU/heat source in the app is now gone.
+        try {
+            WebBrowserView v = browserView;
+            if (v != null) v.freezeDeep();
+        } catch (Throwable t) {
+            Diag.w("web", "deep freeze: " + t);
+        }
         // The overlay watcher keeps polling while paused (it is the one thing
         // that MUST run off-screen); everything else quiets down here.
     }
@@ -1206,6 +1289,17 @@ public class MainActivity extends FlutterActivity {
                 // v3.4.6.b — the on-demand permission/install snapshot (the
                 // same blob resume pushes; the wizard's initState re-query).
                 result.success(onboardingStatusMap());
+            } else if ("onboardingStageQuery".equals(m)) {
+                // v3.5.0 — TRAP #1: THE RESUME AUTHORITY. The Dart shell asks
+                // for the slide to resume on at EVERY resume / route pump.
+                // Precedence: this process's live wizard report → the
+                // persisted K_ONBOARDING_STAGE → 0. Combined with the
+                // ShellRoot bootstrap guard (no write on pre-hydration
+                // defaults, no write for legacy finishers) this is what makes
+                // "return from Display over other apps / App battery usage /
+                // the Setup Coach ALWAYS lands on the persisted slide" true.
+                result.success(resumeOnboardingStage(
+                        AppPrefs.safeGetInt(prefs, AppPrefs.K_ONBOARDING_STAGE, 0)));
             } else if ("openOfficial".equals(m)) {
                 Miui.openAnantPlay(this);
                 result.success(true);
@@ -1979,8 +2073,12 @@ public class MainActivity extends FlutterActivity {
                 if (AppPrefs.K_ONBOARDING_STAGE.equals(key) && v instanceof Number) {
                     boolean committed = false;
                     try {
+                        // v3.5.0 — TRAP #1: every stage write ALSO updates the
+                        // in-memory authority, so the resume lanes and the
+                        // onboardingStageQuery answer can never disagree with
+                        // what is on disk.
                         committed = prefs.edit().putInt(AppPrefs.K_ONBOARDING_STAGE,
-                                ((Number) v).intValue()).commit();
+                                noteOnboardingStage(((Number) v).intValue())).commit();
                     } catch (Throwable t) {
                         Diag.w("settings", "stage commit: " + t);
                     }
@@ -2261,14 +2359,35 @@ public class MainActivity extends FlutterActivity {
 
     /** v3.4.6.j — Clear all cache: the app/WebView cache, the subtitle cache
      *  and the update cache in one tap (the watch history NEVER — it has its
-     *  own row). Returns the freed bytes. */
+     *  own row). Returns the freed bytes.
+     *  v3.5.0 — THE 20:36 CRASH KILL (field audit: pressing Back from Storage
+     *  &amp; Cache crashed/relaunched the app): the old sweep recursively
+     *  deleted EVERYTHING under getCacheDir() — including Chromium's LIVE
+     *  app_webview/ and code_cache/ subdirs the renderer still held open and
+     *  the flutter_assets scratch space — while the WebView was mounted. The
+     *  new sweep deletes ONLY the app's own safe cache subdirectories
+     *  (updates/, subtitles/, http/ + stale top-level temp files) and asks
+     *  Chromium itself to clear its caches through WebView.clearCache(false)
+     *  on the UI thread — the live dirs are never touched, so Back from the
+     *  page never crashes. */
     private long clearAllCache() {
         long freed = 0;
         File cacheDir = getCacheDir();
+        // the app's OWN cache subdirectories — never a live Chromium dir
+        String[] safeSubs = {"updates", "subtitles", "http", "tmp"};
         try {
+            for (String sub : safeSubs) {
+                freed += deleteTree(new File(cacheDir, sub));
+            }
+            // stale top-level temp files only (never directories: a dir under
+            // cacheDir/ can belong to the live renderer or the Flutter engine)
             File[] files = cacheDir.listFiles();
             if (files != null) {
-                for (File f : files) freed += deleteTree(f);
+                for (File f : files) {
+                    if (f.isFile() && (f.getName().startsWith("tmp") || f.getName().endsWith(".tmp"))) {
+                        freed += deleteTree(f);
+                    }
+                }
             }
         } catch (Throwable t) {
             Diag.w("storage", "app cache clear: " + t);
@@ -2278,9 +2397,22 @@ public class MainActivity extends FlutterActivity {
         } catch (Throwable t) {
             Diag.w("storage", "subs clear: " + t);
         }
+        // v3.5.0 — the WebView's own caches clear through the framework API
+        // on the UI thread (zero recursive deletes of live renderer dirs).
+        try {
+            runOnUiThread(() -> {
+                try {
+                    if (browserView != null) browserView.clearWebViewCaches();
+                } catch (Throwable t) {
+                    Diag.w("storage", "webview cache clear: " + t);
+                }
+            });
+        } catch (Throwable t) {
+            Diag.w("storage", "webview cache clear dispatch: " + t);
+        }
         Diag.i("storage", "clear all cache freed " + (freed / 1024) + " KiB");
         Troubleshooter.record("STORAGE", "clear all cache freed "
-                + (freed / 1024) + " KiB (app+WebView+subs+updates)");
+                + (freed / 1024) + " KiB (app+subs+updates · live Chromium dirs untouched · 20:36 crash kill)");
         return freed;
     }
 
@@ -2313,6 +2445,10 @@ public class MainActivity extends FlutterActivity {
                 // verified APK is already pending, resume its install; a
                 // failed/missing download re-runs the full resolve → permission
                 // → download (single-flight) → verify → install pipeline.
+                // v3.5.0 — THE NEVER-DEADLOCKED BUTTON: a stalled (abandoned)
+                // session is released FIRST, so this tap ALWAYS opens a fresh
+                // PackageInstaller session from the verified cached APK.
+                SelfUpdater.freshInstallIfStalled(this);
                 if (SelfUpdater.hasPendingUpdate(this)) {
                     SelfUpdater.installPendingUpdate(this, true);
                 } else {
@@ -3048,6 +3184,15 @@ public class MainActivity extends FlutterActivity {
             @Override public boolean playerBridgeLive() {
                 return playerBridge != null;
             }
+            // v3.5.0 — Domain N's two live lanes: the resolved engine setting
+            // and the REAL ruleset size the AdBlockEngine holds (bundled asset
+            // + the signed OTA adRules lane, loaded on App.onCreate).
+            @Override public String netEngine() {
+                return AppPrefs.netEngine(prefs);
+            }
+            @Override public int adRulesLoaded() {
+                return AdBlockEngine.size();
+            }
         };
     }
 
@@ -3098,6 +3243,15 @@ public class MainActivity extends FlutterActivity {
         stopOverlayWatcher();          // v3.4.6.d — never leak the 500 ms poll
         stopOfficialInstallWatch();    // v3.4.6.j — never leak the install watcher
         unregisterOnlineTrigger();     // v3.4.6.h — never leak the network callback
+        // v3.5.0 — B9: a destroyed shell never leaves a live Chromium renderer
+        // behind (the Flutter-disposed PlatformView alone does not cover the
+        // headless browserView instance path).
+        try {
+            WebBrowserView v = browserView;
+            if (v != null) v.destroy();
+        } catch (Throwable t) {
+            Diag.w("web", "browser destroy: " + t);
+        }
         if (playerBridge != null) playerBridge.dispose();
         SelfUpdater.setUiListener(null);
         super.onDestroy();

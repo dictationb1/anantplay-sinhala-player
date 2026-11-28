@@ -40,6 +40,51 @@ plugins {
     id "dev.flutter.flutter-plugin-loader" version "1.0.0"
     // Flutter 3.50.1 → AGP 9.3.1 → Gradle 9.5.0 (the pinned, compatible trio).
     id "com.android.application" version "9.3.1" apply false
+    // v3.5.0 — THE KOTLIN TOOLCHAIN (declared, NOT applied globally).
+    //
+    // media3-datasource-cronet 1.11.1 is a KOTLIN artifact: its AAR ships
+    // classes compiled by kotlinc and its POM declares kotlin-stdlib 2.2.10.
+    // A Gradle build that consumes a Kotlin AAR without the Kotlin plugin can
+    // still dex the classes (AGP's D8 reads Kotlin bytecode fine), but any
+    // module that also carries Kotlin METADATA (META-INF/*.kotlin_module) and
+    // a `kotlin-stdlib` dependency needs the stdlib on the runtime classpath —
+    // and the Flutter gradle plugin itself declares kotlin-stdlib for its own
+    // buildscript. Declaring the plugin here (apply false) makes the version
+    // resolvable from BOTH pluginManagement and the projects that need it,
+    // without applying it to the Java-only :app module.
+    id "org.jetbrains.kotlin.android" version "2.2.10" apply false
+}
+
+// v3.5.0 — THE MAVEN REPOSITORIES THE v3.5.0 ENGINE DEPS RESOLVE FROM.
+//
+// pluginManagement.repositories is for PLUGINS only; project dependencies
+// (Cronet, Media3's Cronet DataSource, the FFmpeg audio decoder) resolve from
+// dependencyResolutionManagement. google() + mavenCentral() are declared here so
+// the single source of truth is this block.
+//
+// THE MODE IS *PREFER_PROJECT*, AND THAT IS LOAD-BEARING.
+//
+// v3.5.0 first shipped PREFER_SETTINGS here and the build broke with
+//
+//     Could not find io.flutter:flutter_embedding_release:1.0.0-<engine>
+//     > Could not resolve all dependencies for ':dynamic_color:...'
+//
+// The Flutter gradle plugin adds the FLUTTER ENGINE repository
+// (storage.googleapis.com/download.flutter.io) to PROJECT repositories when
+// the plugin is applied — it cannot add it to settings. PREFER_SETTINGS makes
+// Gradle IGNORE every project repository, so the engine artifacts became
+// unresolvable and every plugin module (dynamic_color, etc.) lost its
+// compile classpath. PREFER_PROJECT keeps the settings repositories as the
+// floor while honouring hers — google() + mavenCentral() stay declared here,
+// and the engine repo the plugin installs is honoured instead of discarded.
+//
+// (FAIL_ON_PROJECT_REPOS would break the same way, for the same reason.)
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
+    repositories {
+        google()
+        mavenCentral()
+    }
 }
 
 include ":app"

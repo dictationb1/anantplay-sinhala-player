@@ -340,16 +340,16 @@ void main() {
       // stability grants are mandatory before the slide-4 Continue exists,
       // so the wizard completes the day-one LAW #3 contract and reaches 5.
 
-      // v3.4.6.m — the coach-gated ✓ Finish: complete the setup coach first.
+      // v3.4.6.m — the coach-gated Finish: complete the setup coach first.
       mockPerms['coach'] = true;
       final binding = TestWidgetsFlutterBinding.instance;
       binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      expect(find.text('✓ Finish'), findsOneWidget);
-      await tester.ensureVisible(find.text('✓ Finish'));
+      expect(find.text('Finish'), findsOneWidget);
+      await tester.ensureVisible(find.text('Finish'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('✓ Finish'), warnIfMissed: false);
+      await tester.tap(find.text('Finish'), warnIfMissed: false);
       await tester.pumpAndSettle();
 
       // THE assertion: OnboardingScreen is GONE, HomeScreen is rendered —
@@ -422,7 +422,7 @@ void main() {
       await tester.fling(find.byType(PageView), const Offset(-380, 0), 900);
       await tester.pumpAndSettle();
       // v3.4.6.d — the badge carries the exact installed version now.
-      expect(find.text('AnantPlay v3.9.2 Installed ✓'), findsOneWidget);
+      expect(find.text('AnantPlay v3.9.2 Installed'), findsOneWidget);
     });
   });
 
@@ -999,16 +999,16 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Run full app troubleshoot'), warnIfMissed: false);
       await tester.pump();
-      // The run title shows with the counter at 0/54.
-      expect(find.text('Running 98 deep feature probes… 0/98'), findsOneWidget);
-      // Three live frames arrive: 1, 7, 32 of 54.
+      // v3.5.0 — the run title shows with the counter at 0/104 (90 native + 14 Dart).
+      expect(find.text('Running 104 deep feature probes… 0/104'), findsOneWidget);
+      // Three live frames arrive: 1, 7, 32 of 104.
       for (final done in [1, 7, 32]) {
         await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
           'anantplay/troubleshoot/events',
           const StandardMethodCodec().encodeSuccessEnvelope(<String, Object>{
             't': 'deep',
             'done': done,
-            'total': 56,
+            'total': 104,
             'outcome': <String, Object>{
               'id': done, 'domain': 'A', 'name': 'probe $done',
               'pass': true, 'ms': 5, 'detail': 'ok',
@@ -1018,7 +1018,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 60));
       }
-      expect(find.text('Running 98 deep feature probes… 32/98'), findsOneWidget);
+      expect(find.text('Running 104 deep feature probes… 32/104'), findsOneWidget);
       // The run itself fired exactly once.
       expect(deepRuns, 1);
     });
@@ -1511,7 +1511,7 @@ void main() {
       await tester.pump();
       await tester.fling(find.byType(PageView), const Offset(-380, 0), 900);
       await tester.pumpAndSettle();
-      expect(find.text('AnantPlay v3.9.2 Installed ✓'), findsOneWidget);
+      expect(find.text('AnantPlay v3.9.2 Installed'), findsOneWidget);
     });
   });
 
@@ -1528,7 +1528,7 @@ void main() {
   // asserted in their own group above.
   group('troubleshoot auto-copy (1-tap, zero extra taps)', () {
     testWidgets(
-        'the moment the 98 probes land, the report is on the clipboard + the banner shows',
+        'the moment the 104 probes land, the report is on the clipboard + the banner shows',
         (tester) async {
       mock.setMockMethodCallHandler(const MethodChannel('anantplay/troubleshoot'), (call) async {
         if (call.method == 'deepReport') {
@@ -1544,12 +1544,14 @@ void main() {
       await tester.tap(find.text('Run full app troubleshoot'), warnIfMissed: false);
       await tester.pump();
 
-      // Three live progress frames drive the "Running 98 deep feature probes…".
-      for (final done in [1, 27, 98]) {
+      // Three live progress frames drive the "Running 104 deep feature probes…"
+      // counter (the frame's own `total` IS the denominator — it must match the
+      // 104 the HelpScreen renders, or the widget shows 27/56).
+      for (final done in [1, 27, 104]) {
         await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
           'anantplay/troubleshoot/events',
           const StandardMethodCodec().encodeSuccessEnvelope(<String, Object>{
-            't': 'deep', 'done': done, 'total': 56,
+            't': 'deep', 'done': done, 'total': 104,
             'outcome': <String, Object>{
               'id': done, 'domain': 'A', 'name': 'probe $done',
               'pass': true, 'ms': 5, 'detail': 'ok',
@@ -1559,11 +1561,11 @@ void main() {
         );
         await tester.pump();
       }
-      expect(find.text('Running 98 deep feature probes… 98/98'), findsOneWidget);
+      expect(find.text('Running 104 deep feature probes… 104/104'), findsOneWidget);
 
       // The final full-run payload (a JSON string, exactly as the host sends it).
       final buf = StringBuffer('[');
-      for (var i = 1; i <= 98; i++) {
+      for (var i = 1; i <= 104; i++) {
         if (i > 1) buf.write(',');
         final domain = i <= 6 ? 'A'
             : (i <= 15 ? 'B'
@@ -1574,7 +1576,7 @@ void main() {
             : (i <= 64 ? 'G'
             : (i <= 73 ? 'I'
             : (i <= 78 ? 'K'
-            : (i <= 84 ? 'M' : 'H')))))))));
+            : (i <= 84 ? 'M' : (i <= 90 ? 'N' : 'H'))))))))));
         buf.write('{"id":$i,"domain":"$domain","name":"probe $i",'
             '"pass":true,"ms":12,"detail":"ok"}');
       }
@@ -1910,7 +1912,7 @@ void main() {
       expect(find.text('Keep Cast ready'), findsOneWidget);
       // The install-updates grant IS already true (the mock) → both cards show
       // Enabled ✓ — the day-one guarantee the LAW #3 onboarding half demands.
-      expect(find.text('Enabled ✓'), findsNWidgets(2),
+      expect(find.text('Enabled'), findsNWidgets(2),
           reason: 'battery AND install-updates both granted → two Enabled ✓ badges');
       expect(unknownSourcesOpens, 0,
           reason: 'granted → the badge path, no settings page opened');

@@ -78,6 +78,20 @@ class AppStateNotifier extends ChangeNotifier {
     publish(s, cast, updater, h);
   }
 
+  /// v3.5.0 — THE OPTIMISTIC HISTORY CLEAR (the field audit's dead Clear-all
+  /// fix): the snapshot flips to empty THIS frame; the native removals and
+  /// the follow-up refresh() reconcile underneath. A cleared row can never
+  /// reappear after navigation.
+  void clearHistoryOptimistic() {
+    publish(settings, cast, updater, const <HistoryItem>[]);
+  }
+
+  /// v3.5.0 — the optimistic single-row removal (the × button's dead-tap fix).
+  void removeHistoryOptimistic(String key) {
+    publish(settings, cast, updater,
+        [for (final it in history) if (it.key != key) it]);
+  }
+
   /// v3.4.6.f — GAP #2: OPTIMISTIC writes. The mirror moves and listeners fire
   /// BEFORE the platform round-trip, so a switch snaps on the very next frame
   /// even on a slow/emulator MethodChannel. The channel still persists and

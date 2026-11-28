@@ -39,6 +39,7 @@ import 'package:anantplay_ui/mornye_ui/theme/app_tokens.dart';
 import 'package:anantplay_ui/mornye_ui/models/theme_settings.dart';
 import 'package:anantplay_ui/mornye_ui/widgets/mornye_glass_preparation.dart';
 import 'package:anantplay_ui/mornye_ui/theme/mornye_icons.dart';
+import 'package:anantplay_ui/mornye_ui/providers/runtime_profile_provider.dart';
 import 'package:anantplay_ui/mornye_ui/widgets/mornye_chrome.dart';
 
 import 'anantplay/app_state.dart';
@@ -165,7 +166,16 @@ class AnantPlayApp extends StatelessWidget {
     // inside the app widget tree, wrapping the shell; it fires the one-time
     // GPU warm-up when liquid glass is on so the FIRST glass frame never
     // janks — the same contract upstream keeps).
+    // v3.5.0 — G2 (the liquid-glass GPU blueprint): the RUNTIME PROFILE
+    // OVERRIDES — the device tier seeds the low-end flag and the LIVE
+    // ThermalGuard signal (over the existing anantplay/shell/events hub)
+    // flips the glass level: MODERATE → frosted, SEVERE → flat. Zero extra
+    /// channels; the thermal lane rides the shell events hub.
     return ProviderScope(
+      overrides: [
+        lowEndDeviceProvider.overrideWithValue(_lowEndDeviceSeed()),
+        deviceSupportsBackdropBlurProvider.overrideWithValue(!_lowEndDeviceSeed()),
+      ],
       child: AppStateScope(
         child: MornyeGlassPreparation(
           // v3.4.6.f — GAP #1: the ONE place that builds the app's ThemeData.
@@ -576,6 +586,17 @@ class PlayRequest {
   final int resumeMs;
 }
 
+/// v3.5.0 — the low-end device seed for the Mornye runtime profile: true on
+/// a low-RAM device (the G2 tier pick — high-RAM devices keep liquid glass).
+bool _lowEndDeviceSeed() {
+  // The honest tier seed: the Flutter side cannot read ActivityManager's RAM
+  // directly; the shell-events thermal lane (MODERATE → frosted, SEVERE →
+  // flat via ThermalGuard) owns the LIVE degradation, and this seed stays
+  // false (the liquid tier) unless the platform exposes a low-RAM signal
+  // through a future bridge lane. Zero fake numbers.
+  return false;
+}
+
 /// The shell root: first-launch (or upgrade) onboarding vs. the 4-tab shell.
 ///
 /// v3.4.6.c — the tab bar is ALWAYS visible at the bottom (floating Mornye
@@ -605,9 +626,9 @@ class ShellRootState extends State<ShellRoot> {
       WidgetsBinding.instance.platformDispatcher.defaultRouteName;
 
   /// v3.4.6.m — the stage the wizard resumes on, parsed from the native
-  /// route (identical to the persisted K_ONBOARDING_STAGE the host read).
-  late final int _initialOnboardingStage = _parseOnboardingStage(_initialRoute);
-
+  /// route ('/onboarding?stage=N' — identical to the persisted
+  /// K_ONBOARDING_STAGE the host read). Pure, so the bootstrap can read it
+  /// without caching anything that could go stale.
   static int _parseOnboardingStage(String route) {
     final int q = route.indexOf('?stage=');
     if (q < 0) return 0;
@@ -695,26 +716,41 @@ class ShellRootState extends State<ShellRoot> {
     // with NO version stamp, so upgraders were silently skipped — the exact
     // complaint #4. K_ONBOARDING_VERSION (default 1 for a legacy install,
     // 0 for a fresh one) < 2 shows the 6-slide interactive wizard ONCE.
-    // v3.4.6.m — THE SLIDE-1 RESET KILL: the old callback wrote stage 0 on
-    // PRE-HYDRATION DEFAULTS (onboardingCurrent reads false before getAll()
-    // lands), so every cold launch / PiP-exit remount dragged a mid-wizard
-    // user back to Slide 1 and reset the persisted stage. The reset now runs
-    // ONLY AFTER hydration, ONLY while the wizard is truly owed, and ONLY
-    // for the legacy v3.4.6.a finisher — everyone else resumes on the native
-    // route's exact stage.
+    //
+    // v3.5.0 — TRAP #1 (the REAL Slide-1 reset root cause, twice-confirmed):
+    //   (a) the old callback ran on PRE-HYDRATION DEFAULTS (onboardingCurrent
+    //       reads false before getAll() lands) — it now waits for `hydrated`;
+    //   (b) `onboardingVersion == 1` is NOT "a legacy finisher" — COMPLETION
+    //       stamps version 2 while the wizard is still mounted, so the shape
+    //       (version 1 + done false) is exactly a mid-wizard user, and the old
+    //       version-1 shortcut rewrote their stage to 0 on the very next
+    //       rebuild (Settings → Run setup guide → resume = Slide 1). It is
+    //       DELETED, and the laboratory asserts its literal absence.
+    //   The bootstrap now NEVER writes a stage: the wizard owns the stage, the
+    //   native authority answers it (onboardingStageQuery), and a genuine
+    //   first-run starts at 0 only because nothing was ever persisted.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final state = AppState.of(context);
-      if (!state.settings.onboardingCurrent && state.hydrated) {
-        // legacyFinish: the v3.4.6.a upgrader (no stamp + done) starts the
-        // 6-slide wizard at 0; a fresh or mid-wizard user resumes on the
-        // native route's EXACT persisted stage — never a blind 0 again.
-        final bool legacyFinish = state.settings.onboardingVersion == 1;
-        state.scope.setOnboardingStage(
-            legacyFinish ? 0 : _initialOnboardingStage);
+      if (!state.hydrated) return;              // (a) never act on defaults
+      if (state.settings.onboardingCurrent) return;
+      // (b) A cold start resumes on the native route's EXACT persisted stage;
+      // a wizard that is ALREADY mounted (a warm rebuild / a resume) is left
+      // completely alone — its own _page is authoritative and already mirrored.
+      if (!_onboardingMounted) {
+        _onboardingMounted = true;
+        final int stage = _parseOnboardingStage(_initialRoute);
+        if (stage != state.settings.onboardingStage) {
+          state.scope.setOnboardingStage(stage);
+        }
       }
     });
   }
+
+  /// v3.5.0 — true once this shell instance has seeded (or deliberately NOT
+  /// seeded) the wizard stage. Guards the post-frame bootstrap above so a
+  /// rebuild can never rewrite a live slide.
+  bool _onboardingMounted = false;
 
   @override
   void dispose() {

@@ -155,6 +155,47 @@ public final class YouTubeExtractor {
     public static Result extract(String videoId) throws Exception {
         if (videoId == null || videoId.length() != 11)
             throw new IllegalArgumentException("bad video id");
+        // v3.5.0 — single-flight + LRU first (see CACHE/INFLIGHT above).
+        Result hit = cachedResult(videoId);
+        if (hit != null) return hit;
+        final Object lane;
+        synchronized (INFLIGHT) {
+            Object existing = INFLIGHT.get(videoId);
+            if (existing != null) {
+                lane = null;                 // someone else is extracting: wait on theirs
+            } else {
+                lane = new Object();
+                INFLIGHT.put(videoId, lane);
+            }
+        }
+        if (lane == null) {
+            Object other;
+            synchronized (INFLIGHT) { other = INFLIGHT.get(videoId); }
+            if (other != null) {
+                synchronized (other) {
+                    Result waited = cachedResult(videoId);
+                    if (waited != null) return waited;
+                }
+            }
+            // the other lane failed — fall through and extract ourselves
+            synchronized (INFLIGHT) {
+                if (INFLIGHT.get(videoId) == null) INFLIGHT.put(videoId, new Object());
+            }
+        }
+        try {
+            Result r = extractUncached(videoId);
+            remember(videoId, r);
+            return r;
+        } finally {
+            synchronized (INFLIGHT) {
+                Object mine = INFLIGHT.remove(videoId);
+                if (mine != null) { synchronized (mine) { mine.notifyAll(); } }
+            }
+        }
+    }
+
+    /** The real ladder (cache-free): ANDROID_VR → IOS → WEB. */
+    static Result extractUncached(String videoId) throws Exception {
         Result last = new Result();
         for (String[] client : CLIENTS) {
             try {
@@ -186,13 +227,136 @@ public final class YouTubeExtractor {
         body.put("racyCheckOk", true);
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Content-Type", "application/json");
-        headers.put("User-Agent",
-            "ANDROID_VR".equals(client[0])
-                ? "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12)"
-                : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+        // v3.5.0 — TRAP #2 (the "00:00 infinite spin" root cause): the v3.4.6
+        // lane sent a one-line Android UA for ANDROID_VR and a truncated
+        // desktop UA for IOS/WEB, and NO X-YouTube-Client-* headers at all.
+        // InnerTube answers such a request with `streamingData` ABSENT (or
+        // UNPLAYABLE "Sign in to confirm you're not a bot"), the extractor
+        // returned a Result with no formats, the dock's url stayed empty and
+        // PlayActivity opened a URL-less media item — the player sat at 00:00
+        // forever, with no error event to recover from.
+        // The client identity now travels BOTH in the body context AND in the
+        // headers (the exact pairs every working InnerTube client sends), and
+        // the UA is a full, versioned string per client.
+        headers.put("X-YouTube-Client-Name", clientHeaderName(client[0]));
+        headers.put("X-YouTube-Client-Version", client[1]);
+        headers.put("Origin", "https://www.youtube.com");
+        headers.put("Referer", "https://www.youtube.com/");
+        headers.put("User-Agent", userAgentOf(client));
         headers.put("Accept-Language", "en-US,en;q=0.9,si;q=0.8");
         String raw = http(PLAYER_URL, headers, MiniJson.write(body));
-        return parsePlayerResponse(raw, videoId);
+        Result r = parsePlayerResponse(raw, videoId);
+        // v3.5.0 — the explicit playability verdict (a bot-wall / age gate /
+        // removed video answers playabilityStatus ≠ OK and NO formats).
+        String why = playabilityReason(raw);
+        if (!r.ok() && !why.isEmpty()) throw new IllegalStateException("playability: " + why);
+        return r;
+    }
+
+    /** The numeric client id InnerTube's header contract expects. */
+    static String clientHeaderName(String clientName) {
+        switch (clientName) {
+            case "ANDROID_VR":  return "28";
+            case "IOS":         return "5";
+            case "ANDROID":     return "3";
+            case "TVHTML5":     return "7";
+            case "WEB":         return "1";
+            default:            return "1";
+        }
+    }
+
+    /** A FULL, versioned UA per client — a truncated UA is a bot-wall magnet. */
+    static String userAgentOf(String[] client) {
+        switch (client[0]) {
+            case "ANDROID_VR":
+                return "com.google.android.apps.youtube.vr.oculus/" + client[1]
+                    + " (Linux; U; Android 12; en_US) gzip";
+            case "IOS":
+                return "com.google.ios.youtube/" + client[1]
+                    + " (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; en_US)";
+            case "ANDROID":
+                return "com.google.android.youtube/" + client[1]
+                    + " (Linux; U; Android 14; en_US) gzip";
+            default:
+                return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+                    + " (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+        }
+    }
+
+    /** The InnerTube playabilityStatus reason ("" when OK / absent). */
+    static String playabilityReason(String raw) {
+        try {
+            Object o = MiniJson.parse(raw);
+            Object ps = MiniJson.objGet(o, "playabilityStatus");
+            if (!(ps instanceof Map)) return "";
+            Map<String, Object> m = (Map<String, Object>) ps;
+            String status = MiniJson.str(m, "status");
+            if (status == null || "OK".equals(status)) return "";
+            String reason = MiniJson.str(m, "reason");
+            return status + (reason == null || reason.isEmpty() ? "" : " — " + BridgeApi.brief(reason, 90));
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    // ── v3.5.0 — SINGLE-FLIGHT + LRU (the 00:00 spin's second half) ──────────
+    //
+    // The same video id was re-extracted on EVERY observer tick / navigation
+    // (the rail re-posts, the dock rebuilds): three fourths of a minute of
+    // InnerTube round-trips, then a URL that could already have expired. The
+    // extractor now answers from a small LRU (8 ids, 10 minutes — long enough
+    // for a session, short enough that the googlevideo URL never ages out) and
+    // de-duplicates concurrent requests for one id (the single-flight map).
+    // Every entry point stays guarded: a cache defect can never fail an
+    // extraction (the miss path IS the extraction path).
+
+    private static final int CACHE_MAX = 8;
+    private static final long CACHE_TTL_MS = 10L * 60L * 1000L;
+
+    private static final class Cached {
+        final Result result;
+        final long at;
+        Cached(Result r, long at) { this.result = r; this.at = at; }
+    }
+
+    /** Access-ordered LRU of extracted results (id → result). */
+    private static final Map<String, Cached> CACHE =
+        java.util.Collections.synchronizedMap(
+            new LinkedHashMap<String, Cached>(16, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, Cached> e) {
+                    return size() > CACHE_MAX;
+                }
+            });
+
+    /** In-flight extractions per id (the single-flight lanes). */
+    private static final Map<String, Object> INFLIGHT = new java.util.HashMap<>();
+
+    /** The result for a cached id (null when absent/expired). */
+    static Result cachedResult(String videoId) {
+        if (videoId == null) return null;
+        try {
+            Cached c = CACHE.get(videoId);
+            if (c == null) return null;
+            if (System.currentTimeMillis() - c.at > CACHE_TTL_MS) {
+                CACHE.remove(videoId);
+                return null;
+            }
+            return c.result;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Drop one id (a 403 on the cached URL forces a re-resolve). */
+    static void invalidate(String videoId) {
+        try { CACHE.remove(videoId); } catch (Throwable ignored) { }
+    }
+
+    /** Store an extracted result (bounded; failures ignored). */
+    static void remember(String videoId, Result r) {
+        if (videoId == null || r == null || !r.ok()) return;
+        try { CACHE.put(videoId, new Cached(r, System.currentTimeMillis())); }
+        catch (Throwable ignored) { }
     }
 
     /** Parse an InnerTube player response (the lab's seam: no network). */

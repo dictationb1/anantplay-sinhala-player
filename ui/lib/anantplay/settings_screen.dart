@@ -165,13 +165,31 @@ class _SettingsHub extends StatefulWidget {
 class _SettingsHubState extends State<_SettingsHub> {
   String _query = '';
 
+  /// v3.5.0 — the query's own controller + focus node (the × clear button
+  /// and the never-reverting live filter ride these).
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final state = AppState.of(context);
     final s = state.settings;
-    final matched =
-        _query.trim().isEmpty ? const <SettingEntry>[] : _search(_query);
+    // v3.5.0 — the filter is live on EVERY build: as long as the controller
+    // carries text, the matched rows (or the honest no-match line) render —
+    // NEVER the unfiltered menu with text sitting in the box.
+    final bool searching =
+        _query.trim().isNotEmpty || _searchController.text.trim().isNotEmpty;
+    final matched = searching
+        ? _search(_query.trim().isNotEmpty ? _query : _searchController.text)
+        : const <SettingEntry>[];
     return ListView(
       // v3.4.6.m — THE ZERO BOTTOM GAP (field video: a large dead black
       // band above the floating nav bar): the shell already reserves the
@@ -183,10 +201,18 @@ class _SettingsHubState extends State<_SettingsHub> {
       padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
       children: [
         // ── THE SEARCH FIELD (live-filtering every setting) ──────────────
+        // v3.5.0 — THE STALE-SEARCH KILL (22:11–22:39 field audit): the hub
+        // rebuilt with the query STILL IN THE BOX but the matched list was
+        // re-derived only from _query at build time — a pop-and-return from a
+        // subpage rendered the FULL menu while 'goi' sat in the field. The
+        // controller now owns the text, the filtered rows render on EVERY
+        // build while text is non-empty, and a crisp × clears it in one tap.
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
           child: TextField(
             key: const ValueKey('settings-search'),
+            controller: _searchController,
+            focusNode: _searchFocus,
             onChanged: (v) => setState(() => _query = v),
             decoration: InputDecoration(
               hintText: 'Search settings',
@@ -198,6 +224,17 @@ class _SettingsHubState extends State<_SettingsHub> {
                 borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none,
               ),
+              suffixIcon: _query.trim().isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear search',
+                      icon: Icon(mi.Icons.close_rounded, size: 18),
+                      onPressed: () {
+                        _searchController.clear();
+                        _searchFocus.requestFocus();
+                        setState(() => _query = '');
+                      },
+                    ),
             ),
           ),
         ),
@@ -217,6 +254,16 @@ class _SettingsHubState extends State<_SettingsHub> {
                 onTap: () => _pushPage(context, entry.page),
               ),
           ]),
+        ] else if (searching) ...[
+          // v3.5.0 — the honest no-match state (never the full menu with a
+          // query sitting in the box).
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+            child: Text(
+                'No settings match "${(_query.trim().isNotEmpty ? _query : _searchController.text).trim()}"',
+                style: TextStyle(
+                    fontSize: 12.5, color: scheme.onSurfaceVariant)),
+          ),
         ] else ...[
           // ── THE EIGHT CONNECTED NAVIGATION ROWS ─────────────────────────
           SettingsGroup(children: [
@@ -655,6 +702,16 @@ class _PlaybackSubtitlesPageState extends State<_PlaybackSubtitlesPage> {
             onChanged: (v) =>
                 scope.putBool(SettingsMirror.kLowDataMode, v),
           ),
+          // v3.5.0 — THERMAL AUTO-PROTECT (Guardrail #7): the ONLY switch
+          // that lets ThermalGuard degrade video resolution on sustained
+          // heat — off by default, glass/animations degrade first instead.
+          _SwitchRow(
+            title: 'Thermal Auto-Protect',
+            subtitle: 'Let sustained heat also lower video resolution',
+            value: s.thermalAutoProtect,
+            onChanged: (v) =>
+                scope.putBool(SettingsMirror.kThermalAutoProtect, v),
+          ),
         ]),
         _SectionHeader('Player controls'),
         SettingsGroup(children: [
@@ -1060,10 +1117,23 @@ class _AboutPage extends StatelessWidget {
           // the project's own code is GPL-3.0-only from this release on, while
           // every bundled component keeps its own license (the vendored Mornye
           // UI stays LGPL-3.0-only with its LICENSE/COPYING/NOTICE untouched).
+          // v3.5.0 — every ADDED library is named here too (LAW #1):
+          // play-services-cronet + media3-datasource-cronet (Apache-2.0) and
+          // the Jellyfin media3 FFmpeg audio decoder (GPL-3.0).
           _ActionRow(
             title: 'Project license: GPL-3.0-only',
             subtitle: 'Mornye UI: LGPL-3.0-only · Media3/Guava: Apache-2.0 · '
-                'liquid_glass_easy: MIT · Fonts: OFL-1.1',
+                'liquid_glass_easy: MIT · Fonts: OFL-1.1 · '
+                'Play services Cronet + media3 Cronet DataSource: Apache-2.0 · '
+                'Jellyfin media3 FFmpeg audio decoder: GPL-3.0',
+            onTap: () => _aboutPageLicenses(context),
+          ),
+          // v3.5.0 — THIRD_PARTY.md is the authoritative notice file; this row
+          // opens the SAME Flutter license page for the in-app disclosure.
+          _ActionRow(
+            title: 'Third-party notices',
+            subtitle: 'THIRD_PARTY.md ships every bundled artifact, version, '
+                'license and payload for v3.5.0',
             onTap: () => _aboutPageLicenses(context),
           ),
           const _VersionFooter(),
@@ -2002,6 +2072,15 @@ class _BrowserRows extends StatelessWidget {
     final scope = state.scope;
     final s = state.settings;
     return Column(children: [
+      // v3.5.0 — THE DOCK TOGGLE (K_SHOW_BROWSER_DOCK, default OFF): the
+      // sniffed-streams/translator bottom dock stays hidden until asked.
+      _SwitchRow(
+        title: 'Show stream & translator dock',
+        subtitle: 'The Browser tab bottom dock (hidden by default)',
+        value: s.showBrowserDock,
+        onChanged: (v) =>
+            scope.putBool(SettingsMirror.kShowBrowserDock, v),
+      ),
       _SegmentedRow(
         title: 'Omnibar position',
         labels: const ['Bottom', 'Top'],
@@ -2009,6 +2088,21 @@ class _BrowserRows extends StatelessWidget {
             s.s(SettingsMirror.kOmnibarPos, 'bottom') == 'bottom' ? 0 : 1,
         onChanged: (i) => scope.putString(
             SettingsMirror.kOmnibarPos, i == 0 ? 'bottom' : 'top'),
+      ),
+      // v3.5.0 — THE HTTP LANE (K_NET_ENGINE): REAL, not cosmetic. "Auto"
+      // installs the GMS Cronet provider once per process and every later
+      // playback request rides Chromium's HTTP/3-capable stack; "Classic"
+      // keeps DefaultHttpDataSource. The subtitle states exactly that (the
+      // v3.4.6 K_NET_ENGINE toggle controlled nothing — TRAP #2).
+      _SegmentedRow(
+        title: 'Network engine',
+        subtitle: 'Auto: GMS Cronet (HTTP/3-capable), falls back to Classic '
+            'when Play Services has no provider. Classic: the default HTTP '
+            'data source. Cookies and the 403 relay ladder are identical.',
+        labels: const ['Auto', 'Classic'],
+        selected: s.netEngine == 'classic' ? 1 : 0,
+        onChanged: (i) => scope.putString(
+            SettingsMirror.kNetEngine, i == 1 ? 'classic' : 'auto'),
       ),
       _SegmentedRow(
         title: 'Speed dial columns',
@@ -2164,7 +2258,7 @@ class _BackupRows extends StatelessWidget {
       final json = await AnantPlay.instance.exportBackup();
       if (!context.mounted) return;
       showMornyeGlassNotification(context,
-          message: 'Backup exported · ${json.length} bytes ✓');
+          message: 'Backup exported · ${json.length} bytes');
     } catch (error) {
       if (context.mounted) {
         showMornyeGlassNotification(context,
@@ -2951,9 +3045,13 @@ class _SegmentedRow extends StatelessWidget {
     required this.labels,
     required this.selected,
     required this.onChanged,
+    this.subtitle,
   });
 
   final String title;
+  /// v3.5.0 — an optional honest one-liner under the title (the real
+  /// behaviour of a toggle, so no setting is ever a mystery).
+  final String? subtitle;
   final List<String> labels;
   final int selected;
   final ValueChanged<int> onChanged;
@@ -2972,12 +3070,29 @@ class _SegmentedRow extends StatelessWidget {
                     color: Theme.of(context).colorScheme.onSurface,
                     fontSize: 13.5)),
           ),
+          if (subtitle != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(subtitle!,
+                  style: TextStyle(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .onSurfaceVariant
+                          .withValues(alpha: 0.85),
+                      fontSize: 11.5,
+                      height: 1.35)),
+            ),
           // v3.4.6.c — the REAL Mornye segmented control (the glowing glass
           // pill on the active choice), replacing dead static text rows.
+          // v3.5.0 — G8 (the liquid-glass GPU blueprint): samplesBackdrop
+          // false inside the scrolling ListView — the segmented rows never
+          // sample the backdrop per frame (ONE backdrop read per frame for
+          // the whole page, not one per segment).
           MornyeSegmentedControl(
             labels: labels,
             selectedIndex: selected,
             onChanged: onChanged,
+            samplesBackdrop: false,
           ),
         ],
       ),

@@ -68,8 +68,8 @@ void main() {
       if (call.method == 'appInfo') {
         // v3.4.6.m — the LIVE identity channel: AppInfo.VERSION_NAME.
         return <String, Object>{
-          'versionName': '3.4.6.m',
-          'versionCode': 30419,
+          'versionName': '3.5.0',
+          'versionCode': 30500,
           'packageName': 'lk.techworld.anantplay.sicast',
         };
       }
@@ -285,9 +285,10 @@ void main() {
       expect(help.contains("replaceAll('↔', '·')"), isTrue);
     });
 
-    test('the Dart auditor registers 14 named probes (ids 85–98)', () {
+    test('the Dart auditor registers 14 named probes (ids 91–104)', () {
       final deep = repo('lib/anantplay/deep_troubleshooter.dart');
-      expect(deep.contains('static const int firstId = 85;'), isTrue);
+      // v3.5.0 — Domain N owns 85..90; the Dart layer starts at 91.
+      expect(deep.contains('static const int firstId = 91;'), isTrue);
       expect(deep.contains("'History read-back round-trip'"), isTrue,
           reason: 'probe #97 has its real name');
       expect(deep.contains("'Zero-uncaught-Flutter-error session'"), isTrue);
@@ -310,15 +311,15 @@ void main() {
           reason: 'the pill composes the live resolved version');
       expect(feedback.contains("kVisibleVersion = 'v3.4.6.j'"), isFalse,
           reason: 'the stale v3.4.6.j literal is dead');
-      expect(feedback.contains("kVisibleVersionFallback = 'v3.4.6.m'"), isTrue);
+      expect(feedback.contains("kVisibleVersionFallback = 'v3.5.0'"), isTrue);
     });
 
     test('the appInfo channel serves the live identity on both shores', () {
       final java = repo('../src/lk/techworld/anantplay/sicast/MainActivity.java');
       expect(java.contains('m.put("versionName", AppInfo.VERSION_NAME);'), isTrue);
       final appInfo = repo('../src/lk/techworld/anantplay/sicast/AppInfo.java');
-      expect(appInfo.contains('VERSION_NAME = "3.4.6.m"'), isTrue);
-      expect(appInfo.contains('VERSION_CODE = 30419'), isTrue);
+      expect(appInfo.contains('VERSION_NAME = "3.5.0"'), isTrue);
+      expect(appInfo.contains('VERSION_CODE = 30500'), isTrue);
     });
 
     test('the remote config row refreshes live (Pending -> Verified)', () {
@@ -457,19 +458,22 @@ void main() {
         () {
       final coach =
           repo('../src/lk/techworld/anantplay/sicast/AnantPlayCoachService.java');
+      // v3.5.0 — the reordered 7-step flow's Step 6 carries the same
+      // verify-not-enable-all contract.
       expect(
           coach.contains(
-              'Open Connection → verify WARP & Ad block are On, and turn '),
+              'Open Connection: verify WARP: On and Ad block: On, then turn '),
           isTrue);
     });
 
     test('every step carries its visual target badge', () {
       final coach =
           repo('../src/lk/techworld/anantplay/sicast/AnantPlayCoachService.java');
+      // v3.5.0 — the reordered flow's target badges.
       expect(coach.contains('"Top-right ⚙ icon"'), isTrue);
-      expect(coach.contains('"Top row: Sources"'), isTrue);
-      expect(coach.contains('"Tap Add on each row"'), isTrue);
-      expect(coach.contains('"URL box + keyboard"'), isTrue);
+      expect(coach.contains('"IPTV row"'), isTrue);
+      expect(coach.contains('"Add this index"'), isTrue);
+      expect(coach.contains('"Add an index by link"'), isTrue);
     });
 
     test('the shell forwards the openOnboarding extra as a route frame', () {
@@ -504,20 +508,20 @@ void main() {
       expect(buildWf.contains('104857600'), isTrue);
     });
 
-    test('the letter-patch ladder: k < l < m (strictly increasing)', () {
+    test('the version ladder: k < l < m < 3.5.0 (strictly increasing)', () {
       final checker =
           repo('../src/lk/techworld/anantplay/sicast/UpdateChecker.java');
       expect(checker.contains('isNewer'), isTrue);
       // the lab proves the full a→z sweep by execution; the identity ladder
-      // for THIS release: 30417 (k) < 30418 (l) < 30419 (m, this build).
+      // for THIS release: 30417 (k) < 30418 (l) < 30419 (m) < 30500 (3.5.0).
       final appInfo = repo('../src/lk/techworld/anantplay/sicast/AppInfo.java');
-      expect(appInfo.contains('VERSION_CODE = 30419'), isTrue);
+      expect(appInfo.contains('VERSION_CODE = 30500'), isTrue);
       final latest = repo('../docs/latest.json');
-      expect(latest.contains('"version":"3.4.6.l"'), isTrue);
-      expect(latest.contains('"code":30418'), isTrue,
-          reason: 'docs/latest.json stays at the LIVE .l tier on this branch');
-      expect(latest.contains('3.4.6.m'), isFalse,
-          reason: 'the updater tier is never hand-bumped to the unreleased .m');
+      expect(latest.contains('"version":"3.4.6.m"'), isTrue);
+      expect(latest.contains('"code":30419'), isTrue,
+          reason: 'docs/latest.json stays at the LIVE .m tier on this branch');
+      expect(latest.contains('3.5.0'), isFalse,
+          reason: 'the updater tier is never hand-bumped to the unreleased 3.5.0');
     });
 
     test('the updater gate reads the live AppInfo (never a stale literal)',

@@ -474,13 +474,22 @@ final class CinemaHud {
      */
     static void announceSubtitles(Chrome c, android.os.Handler main, String text) {
         if (c == null || c.subtitleBadge == null) return;
-        c.subtitleBadge.setText(text);
-        c.subtitleBadge.animate().cancel();
-        c.subtitleBadge.animate().alpha(1f).setDuration(220).start();
-        main.postDelayed(() -> {
+        final String label = text;
+        // v3.5.0 — THE LOOPER CRASH KILL (19:05 field audit: "Animators may
+        // only be run on Looper threads"): setText + the alpha animations
+        // now run ON the main looper, whatever thread announced the badge —
+        // a worker calling announceSubtitles can never crash the player.
+        main.post(() -> {
             try {
-                c.subtitleBadge.animate().alpha(0f).setDuration(400).start();
+                c.subtitleBadge.setText(label);
+                c.subtitleBadge.animate().cancel();
+                c.subtitleBadge.animate().alpha(1f).setDuration(220).start();
+                main.postDelayed(() -> {
+                    try {
+                        c.subtitleBadge.animate().alpha(0f).setDuration(400).start();
+                    } catch (Throwable ignored) { }
+                }, 2500);
             } catch (Throwable ignored) { }
-        }, 2500);
+        });
     }
 }

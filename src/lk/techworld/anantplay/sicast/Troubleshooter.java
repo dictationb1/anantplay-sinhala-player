@@ -295,8 +295,8 @@ public final class Troubleshooter {
         // 7. the all-healthy verdict (only when nothing worse exists)
         if (out.isEmpty()) {
             out.add(new Issue('O',
-                "✓ Cast + උපසිරැසි දෙකම සෞඛ්‍යසම්පූර්ණයි",
-                "✓ cast + subtitles are healthy",
+                "Cast + උපසිරැසි දෙකම සෞඛ්‍යසම්පූර්ණයි",
+                "cast + subtitles are healthy",
                 ""));
         }
         return out;

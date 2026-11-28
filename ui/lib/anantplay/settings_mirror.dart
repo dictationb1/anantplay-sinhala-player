@@ -137,6 +137,12 @@ class SettingsMirror {
   static const kFreeTranslator = 'freeTranslator';
   /// v3.4.6.m — Low Data Mode (AppPrefs.K_LOW_DATA_MODE): 480p / 1.2 Mbps cap.
   static const kLowDataMode = 'lowDataMode';
+  /// v3.5.0 — the deep-optimization toggles (AppPrefs' mirror twins):
+  /// the dock default OFF, Thermal Auto-Protect strictly opt-in, and the
+  /// HTTP lane engine "auto" | "classic".
+  static const kShowBrowserDock = 'showBrowserDock';
+  static const kThermalAutoProtect = 'thermalAutoProtect';
+  static const kNetEngine = 'netEngine';
   static const kMidnightDimmer = 'midnightDimmer';
   static const kMidnightDimPct = 'midnightDimPct';
   static const kIndexUrl = 'indexUrl';
@@ -219,6 +225,16 @@ class SettingsMirror {
 
   /// v3.4.6.m — Low Data Mode (AppPrefs.K_LOW_DATA_MODE): 480p / 1.2 Mbps cap.
   bool get lowDataMode => b(kLowDataMode, false);
+
+  /// v3.5.0 — the Browser &amp; Privacy dock (default OFF: the field audit's
+  /// stray bottom bar kill).
+  bool get showBrowserDock => b(kShowBrowserDock, false);
+
+  /// v3.5.0 — Thermal Auto-Protect (Guardrail #7: resolution degrade opt-in).
+  bool get thermalAutoProtect => b(kThermalAutoProtect, false);
+
+  /// v3.5.0 — the HTTP lane: "auto" (Cronet lane when present) | "classic".
+  String get netEngine => s(kNetEngine, 'auto');
   bool get showWebTab => b(kShowWebTab, true);
   bool get autoUpdate => b(kAutoUpdate, true);
   bool get motionEnabled => b(kMotion, true);

@@ -856,6 +856,21 @@ class AnantPlay {
   Future<OnboardingStatus> onboardingStatus() async =>
       OnboardingStatus.fromMap(await _cast.invokeMethod('onboardingStatus'));
 
+  /// v3.5.0 — TRAP #1: the RESUME AUTHORITY. The native side answers the exact
+  /// slide the wizard must show (this process's live wizard report → the
+  /// persisted K_ONBOARDING_STAGE → 0). The wizard calls this on every resume,
+  /// so returning from Display over other apps / App battery usage / the Setup
+  /// Coach can never land on Slide 1. Null when the channel is unavailable
+  /// (the caller then keeps its current slide — never a reset).
+  Future<int?> onboardingStageQuery() async {
+    try {
+      final int? v = await _cast.invokeMethod('onboardingStageQuery');
+      return v;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The onboardingStatus stream: the host pushes a fresh frame on every
   /// resume, so auto-advance and every Enabled ✓ pill reflect live state.
   Stream<OnboardingStatus> onboardingStatusEvents() {

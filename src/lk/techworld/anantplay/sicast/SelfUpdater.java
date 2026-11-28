@@ -1271,6 +1271,69 @@ public final class SelfUpdater {
         installCommitInFlight.set(false);
     }
 
+    // ══ v3.5.0 — THE STUCK-INSTALLER WATCHDOG (01:51–02:44 field audit) ══════
+    // After Play Protect's "Install without scanning" refused the confirm
+    // sheet, the OS sometimes NEVER delivers a terminal PackageInstaller
+    // status for the committed session — installCommitInFlight stayed TRUE
+    // forever, every later Update Now tap answered "install already
+    // committed", and the gate's button deadlocked on
+    // "Install permission granted — resuming installation…". The watchdog:
+    //   · the commit timestamp (lastCommitAtMs) is already recorded per
+    //     session — a session whose result has not landed after
+    //     INSTALL_STALL_TIMEOUT_MS is declared ABANDONED and the lock
+    //     released;
+    //   · MainActivity.onResume() calls installStallCheck() — the moment a
+    //     user returns to the app is exactly when a dismissed/vanished
+    //     sheet becomes observable;
+    //   · the next Update Now / Install Downloaded Update tap then opens a
+    //     FRESH PackageInstaller.Session from the SAME verified cached APK
+    //     (the cache was deliberately preserved — never a re-download).
+    static final long INSTALL_STALL_TIMEOUT_MS = 20_000L;
+
+    /** v3.5.0 — true when a committed session's result is overdue (abandoned). */
+    static boolean installCommittedStalled() {
+        return installCommitInFlight.get()
+            && lastCommitAtMs > 0
+            && System.currentTimeMillis() - lastCommitAtMs > INSTALL_STALL_TIMEOUT_MS;
+    }
+
+    /**
+     * v3.5.0 — THE STALL RELEASE, called from MainActivity.onResume(): a
+     * session whose terminal status never landed inside
+     * {@link #INSTALL_STALL_TIMEOUT_MS} is abandoned — the single-flight lock
+     * releases cleanly so the gate's button can open a FRESH session from
+     * the still-cached verified APK. Idempotent, never throws, and it logs
+     * the exact stall so the Troubleshooter report carries the truth.
+     */
+    static void installStallCheck(Context c) {
+        try {
+            if (!installCommittedStalled()) return;
+            Diag.w("selfupd", "install session " + activeInstallSessionId
+                + " stalled " + (System.currentTimeMillis() - lastCommitAtMs)
+                + " ms with no terminal status (Play Protect abandoned the"
+                + " sheet) — releasing the single-flight lock for a fresh session");
+            Troubleshooter.record("UPDATER", "stalled install session released · "
+                + "the next tap opens a fresh PackageInstaller session from the"
+                + " cached verified APK");
+            installSettled();
+            // the gate's stale "resuming installation…" line clears too — a
+            // fresh state event lands with the next install attempt.
+            try { fire("Install stalled — tap Update Now to retry"); } catch (Throwable ignored) { }
+        } catch (Throwable t) {
+            Diag.w("selfupd", "stall check: " + t);
+        }
+    }
+
+    /**
+     * v3.5.0 — the never-deadlocked gate button lane: MainActivity's
+     * 'updateNow' handler calls this BEFORE installPendingUpdate, so a tap on
+     * "Install Downloaded Update" ALWAYS either resumes the live session or
+     * opens a fresh one — the in-flight flag alone can never eat the tap.
+     */
+    static void freshInstallIfStalled(Context c) {
+        if (installCommittedStalled()) installStallCheck(c);
+    }
+
     /** Stream the verified APK FILE into a PackageInstaller.Session.
      *  v3.4.6.k — LAW #1 SILENT ZERO-PROMPT: on API 31+ the session carries
      *  SessionParams.USER_ACTION_NOT_REQUIRED, so a same-signature update
@@ -1375,7 +1438,7 @@ public final class SelfUpdater {
                     // onResume()/watcher re-commit can ever float a second
                     // installer sheet over Home after a successful install.
                     installSettled();
-                    Diag.i("selfupd", "installed ✓ — sweeping the verified pending cache");
+                    Diag.i("selfupd", "installed — sweeping the verified pending cache");
                     // v3.4.6.i — the install SUCCEEDED: the verified APK cache
                     // and its metadata are swept NOW (the belt-and-braces path;
                     // the NEW process's App.onCreate → sweepStalePending() does
@@ -1389,9 +1452,15 @@ public final class SelfUpdater {
                     App.notifyUpdateDone(c);
                 } else {
                     // every other terminal status releases the lock too
+                    // (v3.5.0: STATUS_FAILURE*, STATUS_FAILURE_ABORTED from a
+                    // dismissed Play Protect sheet land HERE — the stuck
+                    // "resuming installation…" line dies with the release).
                     installSettled();
                     Diag.w("selfupd", "install status " + status + ": "
                         + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+                    // v3.5.0 — a dismissed/aborted sheet is RETRYABLE: the
+                    // gate's button must never stay dead — say so plainly.
+                    try { fire("Install dismissed — tap Update Now to retry"); } catch (Throwable ignored) { }
                 }
             } catch (Throwable t) {
                 Diag.w("selfupd", "install result: " + t);

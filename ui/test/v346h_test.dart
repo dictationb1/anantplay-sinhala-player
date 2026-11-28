@@ -18,7 +18,7 @@
 //     (isNewerVersion truth table; the installed identity never gates on
 //     itself)
 //   · the 14-audit Dart layer of the 87-probe Debug Engine (H1..H14,
-//     ids 85–98, after the v3.4.6.i Domain I (65–73), the v3.4.6.k Domain K
+//     ids 91–104, after the v3.4.6.i Domain I (65–73), the v3.4.6.k Domain K,
 //     (74–78) and the v3.4.6.m Domain M (79–84))
 import 'dart:io' show File;
 
@@ -351,21 +351,24 @@ void main() {
     });
   });
 
-  group('v3.4.6.h the 98-probe Debug Engine (Dart layer H1..H14, ids 85–98)', () {
+  // v3.5.0 — the Dart layer starts at firstId = 91 (Domain N owns 85..90), so
+  // its 14 audits are ids 91..104 of the merged 104.
+  group('v3.4.6.h the Debug Engine (Dart layer H1..H14, ids 91–104)', () {
     test('the Dart layer runs EXACTLY 14 audits with unique sequential ids', () async {
       final scope = AppStateNotifier();
       final out = await DartLayerAuditor.run(scope).timeout(
           const Duration(seconds: 60), onTimeout: () => <DeepOutcome>[]);
-      expect(out.length, 14, reason: 'H1..H14 (ids 85–98)');
+      expect(out.length, 14, reason: 'H1..H14 (ids 91–104)');
       final ids = out.map((o) => o.id).toSet();
       expect(ids.length, 14, reason: 'zero duplicate ids');
-      expect(ids.reduce((a, b) => a < b ? a : b), 85);
-      expect(ids.reduce((a, b) => a > b ? a : b), 98);
-      // v3.4.6.m — THE ID-PARITY LAW: the native layer owns 1..84 (A–G +
-      // Domain I at 65–73 + Domain K at 74–78 + the new Domain M at 79–84),
-      // so no Dart id may ever land in 1..84.
-      expect(ids.every((i) => i >= 85), isTrue,
-          reason: 'Dart ids must never collide with the native 1..84');
+      // v3.5.0 — Domain N (85..90) is native, so the Dart layer owns 91..104.
+      expect(ids.reduce((a, b) => a < b ? a : b), 91);
+      expect(ids.reduce((a, b) => a > b ? a : b), 104);
+      // THE ID-PARITY LAW: the native layer owns 1..90 (A–G + Domain I at
+      // 65–73 + Domain K at 74–78 + Domain M at 79–84 + Domain N at 85–90),
+      // so no Dart id may ever land in 1..90.
+      expect(ids.every((i) => i >= 91), isTrue,
+          reason: 'Dart ids must never collide with the native 1..90');
       // the NEW visual audits exist by name
       final names = out.map((o) => o.name).toSet();
       expect(names, contains('Light Mode visual integrity (LIVE ThemeData)'));
@@ -433,9 +436,9 @@ void main() {
   });
 
   group('v3.4.6.h version identity', () {
-    test('pubspec carries 3.4.6+30419 (pure integer build number)', () {
+    test('pubspec carries 3.5.0+30500 (pure integer build number)', () {
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(RegExp(r'^version: 3\.4\.6\+30419$', multiLine: true).hasMatch(pubspec), isTrue);
+      expect(RegExp(r'^version: 3\.5\.0\+30500$', multiLine: true).hasMatch(pubspec), isTrue);
       expect(pubspec.contains('3.4.6.h+30414'), isFalse,
           reason: 'pub-semver forbids the 4-part core in the version field');
     });
@@ -447,7 +450,7 @@ void main() {
       // fallback that matches the current release.
       expect(feedback.contains('kLiveVersion'), isTrue);
       expect(feedback.contains("kVisibleVersion = 'v3.4.6"), isFalse);
-      expect(feedback.contains("kVisibleVersionFallback = 'v3.4.6.m'"), isTrue);
+      expect(feedback.contains("kVisibleVersionFallback = 'v3.5.0'"), isTrue);
       expect(feedback.contains("kVisibleVersionFallback = 'v3.4.6.l'"), isFalse);
     });
   });

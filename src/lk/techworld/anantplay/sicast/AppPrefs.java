@@ -232,6 +232,15 @@ public final class AppPrefs {
      * Playback & Subtitles AND the Player Customization sheet; backed up.
      */
     public static final String K_LOW_DATA_MODE = "lowDataMode";           // bool
+    /** v3.5.0 — the Browser &amp; Privacy dock toggle (default OFF: the
+     *  sniffed-streams/translator bottom dock stays hidden until asked). */
+    public static final String K_SHOW_BROWSER_DOCK = "showBrowserDock";    // bool (default false)
+    /** v3.5.0 — Thermal Auto-Protect (Guardrail #7): the ONLY switch that
+     *  lets ThermalGuard degrade video resolution — default false. */
+    public static final String K_THERMAL_AUTO_PROTECT = "thermalAutoProtect"; // bool (default false)
+    /** v3.5.0 — the HTTP lane engine: "auto" (Cronet when available) or
+     *  "classic" (the DefaultHttpDataSource). */
+    public static final String K_NET_ENGINE = "netEngine";                // "auto" | "classic" (default auto)
     /**
      * v3.4.6.m — THE SETUP COACH COMPLETION STAMP (Slide 6's `✓ Finish`
      * gate): TRUE only after AnantPlayCoachService's Step 10 `Finish Setup ✓`
@@ -429,7 +438,9 @@ public final class AppPrefs {
         // v3.4.6.k - the Multi-Index URL Manager's saved list
         K_INDEX_URLS,
         // v3.4.6.m - Low Data Mode + the Setup Coach completion stamp
-        K_LOW_DATA_MODE, K_COACH_COMPLETED);
+        K_LOW_DATA_MODE, K_COACH_COMPLETED,
+        // v3.5.0 - the deep-optimization toggles ride the same lossless backup
+        K_SHOW_BROWSER_DOCK, K_THERMAL_AUTO_PROTECT, K_NET_ENGINE);
 
     // ── the normalizers (pure — Mornye's normalizeXxx pattern) ─────────────────
 
@@ -1060,6 +1071,15 @@ public final class AppPrefs {
     public static boolean mdnsEnabled(SharedPreferences p) { return p.getBoolean(K_MDNS, true); }
     public static String workerUrl(SharedPreferences p) { return normalizeWorkerUrl(p.getString(K_WORKER_URL, BridgeApi.DEFAULT_WORKER_URL)); }
     public static boolean adBlock(SharedPreferences p) { return p.getBoolean(K_AD_BLOCK, true); }
+    /** v3.5.0 — the dock default is OFF (the field audit's stray-bar kill). */
+    public static boolean showBrowserDock(SharedPreferences p) { return p.getBoolean(K_SHOW_BROWSER_DOCK, false); }
+    /** v3.5.0 — Thermal Auto-Protect (resolution degrade) — strictly opt-in. */
+    public static boolean thermalAutoProtect(SharedPreferences p) { return p.getBoolean(K_THERMAL_AUTO_PROTECT, false); }
+    /** v3.5.0 — the HTTP lane: "auto" tries Cronet, "classic" stays classic. */
+    public static String netEngine(SharedPreferences p) {
+        String v = p.getString(K_NET_ENGINE, "auto");
+        return "classic".equals(v) ? "classic" : "auto";
+    }
     /** v3.4.0 - the desktop user-agent switch (was read inline before). */
     public static boolean webDesktopUa(SharedPreferences p) { return p.getBoolean(K_WEB_DESKTOP_UA, false); }
     public static boolean autoOpenSniffed(SharedPreferences p) { return p.getBoolean(K_AUTO_OPEN_SNIFFED, false); }

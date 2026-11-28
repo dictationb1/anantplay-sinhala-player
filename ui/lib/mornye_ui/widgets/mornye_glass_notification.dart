@@ -28,6 +28,21 @@ enum MornyeGlassNotificationKind { info, success, warning, error }
 /// in place through the host — never two entries, never two banners).
 OverlayEntry? _activeGlassNotification;
 
+/// v3.5.0 — THE SHARED BLUR TABLE (F4, the liquid-glass GPU blueprint): the
+/// banner blur (sigma 22) and the icon-badge blur (sigma 14) are allocated
+/// ONCE per process instead of per build — the 320 ms entry slide re-runs the
+/// backdrop pass only through the translation, never a fresh filter.
+/// The shared cached blurs the banner renders with (see above).
+class MornyeGlassNotification {
+  /// The card body blur (iOS 26 frosted sigma 22).
+  static final ImageFilter sharedBlur = ImageFilter.blur(
+      sigmaX: 22, sigmaY: 22);
+
+  /// The circular icon badge blur (a softer sigma 14).
+  static final ImageFilter iconBlur =
+      ImageFilter.blur(sigmaX: 14, sigmaY: 14);
+}
+
 /// The live host state behind [_activeGlassNotification] (registers itself
 /// on init; unregisters on dispose so a torn-down overlay is re-created).
 _MornyeGlassNotificationHostState? _activeGlassNotificationHost;
@@ -256,6 +271,11 @@ class _MornyeGlassBannerState extends State<_MornyeGlassBanner> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final bool dark = Theme.of(context).brightness == Brightness.dark;
+    // v3.5.0 — THE AMOLED SPLIT (08:38–09:00, 16:35 field audit): AMOLED mode
+    // (a pure-black scaffold) gets its own slightly-deeper graphite so the
+    // card never looks washed-out against #000000, while plain Dark keeps the
+    // neutral iOS 26 graphite. Both are NEUTRAL — zero muddy brown/orange.
+    final bool amoled = dark && scheme.surface == const Color(0xFF000000);
     final kind = widget.data.effectiveKind;
     final tint = switch (kind) {
       MornyeGlassNotificationKind.info => scheme.primary,
@@ -266,6 +286,8 @@ class _MornyeGlassBannerState extends State<_MornyeGlassBanner> {
     final icon = switch (kind) {
       MornyeGlassNotificationKind.info => Icons.info_rounded,
       MornyeGlassNotificationKind.success => Icons.check_rounded,
+      // v3.5.0 — the warning lane renders the crisp amber warning glyph
+      // (never a checkmark on a warning line — the 03:23 field defect).
       MornyeGlassNotificationKind.warning => Icons.warning_amber_rounded,
       MornyeGlassNotificationKind.error => Icons.error_outline_rounded,
     };
@@ -273,6 +295,19 @@ class _MornyeGlassBannerState extends State<_MornyeGlassBanner> {
     final title = widget.data.title ?? widget.data.message;
     final caption = widget.data.caption ?? '';
     final bool hasCaption = widget.data.caption != null;
+    // v3.5.0 — THE iOS 26 DARK/AMOLED LIQUID GLASS PALETTE: neutral deep
+    // frosted graphite fills (0xDD1C1C1E Dark / 0xE6141418 AMOLED), crisp
+    // #FFFFFF titles, #B4B4BE subtitles, and the luminous 0x38FFFFFF specular
+    // rim — zero muddy tint, zero legibility loss on any wallpaper.
+    final Color cardFill = amoled
+        ? const Color(0xE6141418)
+        : dark
+            ? const Color(0xDD1C1C1E)
+            : const Color(0xF8FFFFFF);
+    final Color titleColor =
+        dark ? const Color(0xFFFFFFFF) : const Color(0xFF111118);
+    final Color captionColor =
+        dark ? const Color(0xFFB4B4BE) : const Color(0xFF6C6C78);
     return GestureDetector(
       // swipe UP to dismiss (the banner also auto-dismisses); the card
       // tracks the finger while the drag is live.
@@ -293,22 +328,21 @@ class _MornyeGlassBannerState extends State<_MornyeGlassBanner> {
         offset: Offset(0, _dragDy),
         child: Material(
           color: Colors.transparent,
-          // v3.4.6.m — THE REAL FROSTED GLASS: one BackdropFilter blur at
-          // sigma 22 clipped to the 24 dp squircle card, over a translucent
-          // fill. Light mode rides the near-opaque iOS 26 milk glass
-          // (#F8FFFFFF, #111118 text); dark/AMOLED keep the legible dimmer
-          // tint (the blur + 0.60 fill over dark content stays crisp).
-          child: ClipRRect(
+          // v3.5.0 — RepaintBoundary isolates the banner so the 320 ms entry
+          // slide repaints only THIS subtree (the blur itself never re-runs).
+          child: RepaintBoundary(
+            child: ClipRRect(
             borderRadius: BorderRadius.circular(24),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+              // v3.5.0 — THE SHARED BLUR: one cached ImageFilter (sigma 22)
+              // for every banner instance — the per-build allocation + the
+              // repaint churn during the slide are both gone.
+              filter: MornyeGlassNotification.sharedBlur,
               child: Container(
                 padding: const EdgeInsets.symmetric(
                     horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
-                  color: dark
-                      ? scheme.surfaceContainerHigh.withValues(alpha: 0.60)
-                      : const Color(0xF8FFFFFF),
+                  color: cardFill,
                   borderRadius: BorderRadius.circular(24),
                   // the subtle depth shadow below the floating card
                   boxShadow: [
@@ -332,7 +366,7 @@ class _MornyeGlassBannerState extends State<_MornyeGlassBanner> {
                           height: 40,
                           child: ClipOval(
                             child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                              filter: MornyeGlassNotification.iconBlur,
                               child: Container(
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
@@ -362,9 +396,7 @@ class _MornyeGlassBannerState extends State<_MornyeGlassBanner> {
                                   fontSize: 14.5,
                                   fontWeight: FontWeight.w700,
                                   height: 1.15,
-                                  color: dark
-                                      ? scheme.onSurface
-                                      : const Color(0xFF111118),
+                                  color: titleColor,
                                 ),
                               ),
                               if (hasCaption) ...[
@@ -377,9 +409,7 @@ class _MornyeGlassBannerState extends State<_MornyeGlassBanner> {
                                     fontSize: 12,
                                     fontWeight: FontWeight.w500,
                                     height: 1.25,
-                                    color: dark
-                                        ? scheme.onSurfaceVariant
-                                        : const Color(0xFF6C6C78),
+                                    color: captionColor,
                                   ),
                                 ),
                               ],
@@ -398,6 +428,7 @@ class _MornyeGlassBannerState extends State<_MornyeGlassBanner> {
                 ),
               ),
             ),
+          ),
           ),
         ),
       ),
