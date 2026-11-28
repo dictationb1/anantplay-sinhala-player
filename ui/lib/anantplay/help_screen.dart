@@ -394,7 +394,7 @@ class _HelpScreenState extends State<HelpScreen> {
                       Expanded(
                         child: Text(
                           '$passed/$total PASS · ${total - passed} FAIL — honest '
-                          'two-layer report auto-copied to clipboard ✓',
+                          'two-layer report auto-copied to clipboard',
                           style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12.5,
@@ -411,7 +411,7 @@ class _HelpScreenState extends State<HelpScreen> {
             child: _ActionCard(
               icon: mornyeIconFor(Icons.health_and_safety_rounded),
               title: _running
-                  ? 'Running 98 deep feature probes… $_done/98'
+                  ? 'Running 104 deep feature probes… $_done/104'
                   : _ranOnce || total > 0
                       ? 'Run full app troubleshoot again'
                       : 'Run full app troubleshoot',

@@ -74,50 +74,36 @@ public class AnantPlayCoachService extends Service {
     // (the glowing indicator), and the copyable URLs (both built-ins + the
     // user's own custom index URLs are appended at build time).
     private static final Step[] STEPS = new Step[]{
-            // v3.4.6.l — every step now carries its VISUAL TARGET BADGE (the
-            // exact UI element the glowing arrow points at; video_3 04:43).
-            new Step("Top-right ⚙ → Settings",
+            // v3.5.0 — THE USER'S EXACT FIELD FLOW (06:12–06:18), 7 steps:
+            // 1 ⚙ Settings → 2 IPTV (Adult + Hide offline) → 3 Sources →
+            // "Add this index" → 4 Sri Lanka IPTV by link → 5 Sinhala Subtitle
+            // Bridge by link → 6 Connection → 7 Finish Setup.
+            new Step("Step 1 · Top-right ⚙ Settings",
                     "In official AnantPlay, tap the ⚙ at the TOP-RIGHT, then tap Settings.",
                     Arrow.NE, new String[0], "Top-right ⚙ icon"),
-            new Step("Tap Sources",
-                    "In AnantPlay Settings, tap the Sources row.",
-                    Arrow.DOWN, new String[0], "Top row: Sources"),
-            new Step("Tap Add this index",
-                    "In Sources, tap “Add this index” on the AnantPlay index group.",
-                    Arrow.DOWN, new String[0], "Tap Add on each row"),
-            new Step("Tap Add on all 3 rows",
-                    "Tap Add on ALL 3 rows of the AnantPlay index (Streaming sites · "
-                            + "Free TV channels · Title links).",
-                    Arrow.DOWN, new String[0], "Tap Add on each row"),
-            new Step("Tap Add an index by link",
-                    "Now tap “Add an index by link” — a URL box opens. Copy the Sri Lanka "
-                            + "IPTV URL below and paste it in:",
-                    Arrow.DOWN, new String[]{URL_SL_IPTV}, "Tap Add on each row"),
-            new Step("Paste into URL box",
-                    "Paste into the URL box and tap Save/OK. If the box is empty again, "
-                            + "re-copy the URL below:",
-                    Arrow.DOWN, new String[]{URL_SL_IPTV, URL_SI_SUBS_BRIDGE},
-                    "URL box + keyboard"),
-            new Step("Tap Add on BOTH Sinhala Subtitle Bridge rows",
-                    "Repeat “Add an index by link” and tap Add on BOTH Sinhala Subtitle "
-                            + "Bridge rows — copy the bridge URL below:",
-                    Arrow.DOWN, new String[]{URL_SI_SUBS_BRIDGE, URL_SL_IPTV},
-                    "URL box + keyboard"),
-            // v3.4.6.l — THE ACCURATE CONNECTION COPY (video_2 00:25): WARP
-            // and Ad block are usually ALREADY On — the user is told to VERIFY
-            // those two and only TURN ON the one that starts off.
-            new Step("Connection → verify + Address bar",
-                    "Open Connection → verify WARP & Ad block are On, and turn "
+            new Step("Step 2 · IPTV → Adult channels + Hide offline",
+                    "Scroll to IPTV and turn Adult channels: On FIRST (unlocks all 18+ "
+                            + "sources), then Hide offline channels: On.",
+                    Arrow.DOWN, new String[0], "IPTV row"),
+            new Step("Step 3 · Sources → Add this index",
+                    "Open Sources and tap “Add this index” under the AnantPlay index — "
+                            + "add the Streaming sites, Free TV channels and Title links rows.",
+                    Arrow.DOWN, new String[0], "Add this index"),
+            new Step("Step 4 · Sri Lanka IPTV by link",
+                    "Tap “Add an index by link” and 1-tap-copy the Sri Lanka IPTV URL "
+                            + "below, paste it and save — add both rows.",
+                    Arrow.DOWN, new String[]{URL_SL_IPTV}, "Add an index by link"),
+            new Step("Step 5 · Sinhala Subtitle Bridge by link",
+                    "Tap “Add an index by link” again and 1-tap-copy the Sinhala "
+                            + "Subtitle Bridge URL below, paste it and save — add both rows.",
+                    Arrow.DOWN, new String[]{URL_SI_SUBS_BRIDGE}, "Add an index by link"),
+            new Step("Step 6 · Connection → verify + Address bar",
+                    "Open Connection: verify WARP: On and Ad block: On, then turn "
                             + "Address bar: On.",
                     Arrow.DOWN, new String[0], "Connection row"),
-            new Step("Enable Hide offline + Add MyTV .m3u + Check channels",
-                    "Open IPTV in AnantPlay: enable “Hide offline channels: On”, add the "
-                            + "MyTV .m3u playlist if you want it, then tap “Check channels now”.",
-                    Arrow.DOWN, new String[0], "IPTV row"),
-            new Step("Player settings → Finish Setup ✓",
-                    "Open Player in AnantPlay Settings, pick your boosts / auto-subs, "
-                            + "then tap Finish Setup ✓ below — done!",
-                    Arrow.DOWN, new String[0], "Player row"),
+            new Step("Step 7 · Finish Setup",
+                    "Tap Finish Setup below — you are done and the wizard unlocks.",
+                    Arrow.DOWN, new String[0], "Finish Setup"),
     };
 
     /** The animated arrow directions the coach renders. */
@@ -158,7 +144,6 @@ public class AnantPlayCoachService extends Service {
     // field on Steps 5–7, the Connection/IPTV/Player rows on Steps 8–10).
     // FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE: it intercepts ZERO touches —
     // the user taps straight through it onto the real target underneath.
-    private TargetPointerView targetPointer;
 
     /** The main-thread scheduler (the copy auto-advance + finish choreography). */
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -347,7 +332,7 @@ public class AnantPlayCoachService extends Service {
         }
 
         backButton.setVisibility(step > 0 ? View.VISIBLE : View.INVISIBLE);
-        nextButton.setText(step == STEPS.length - 1 ? "Finish Setup ✓" : "Next step");
+        nextButton.setText(step == STEPS.length - 1 ? "Finish Setup" : "Next step");
         repositionForStep();
     }
 
@@ -378,55 +363,9 @@ public class AnantPlayCoachService extends Service {
             Diag.w("coach", "reposition: " + t);
         }
         // v3.4.6.m — the floating target pointer follows its step's zone.
-        repositionTargetPointer();
     }
 
     // ── v3.4.6.m — THE FLOATING TARGET POINTER ARROW ───────────────────────
-
-    /**
-     * The per-step vertical anchor of the floating target arrow — a fraction
-     * of the screen height, right-edge anchored, pointing RIGHT at the exact
-     * target zone: the top-right ⚙ (Step 1), the upper list (Steps 2–4), the
-     * dialog URL field (Steps 5–7), the Connection/IPTV/Player rows (8–10).
-     */
-    private static float targetPointerYFrac(int step) {
-        if (step == 0) return 0.10f;                 // the top-right ⚙
-        if (step >= 1 && step <= 3) return 0.26f;    // the upper settings list
-        if (step >= 4 && step <= 6) return 0.44f;    // the Add-index dialog URL field
-        return 0.30f + 0.08f * (step - 7);           // the rows: 0.30 / 0.38 / 0.46
-    }
-
-    private int screenHeight() {
-        try {
-            return getResources().getDisplayMetrics().heightPixels;
-        } catch (Throwable t) {
-            return 1920;
-        }
-    }
-
-    private WindowManager.LayoutParams pointerParams() {
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(
-                dp(72), dp(52), windowType(),
-                Gravity.TOP | Gravity.END, PixelFormat.TRANSLUCENT);
-        p.x = dp(6);
-        p.y = Math.round(screenHeight() * targetPointerYFrac(step));
-        // THE NON-BLOCKING LAW: the pointer NEVER intercepts a single touch —
-        // taps pass straight through onto the real target underneath.
-        p.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
-        return p;
-    }
-
-    private void repositionTargetPointer() {
-        if (targetPointer == null || wm == null) return;
-        try {
-            wm.updateViewLayout(targetPointer, pointerParams());
-        } catch (Throwable t) {
-            Diag.w("coach", "pointer reposition: " + t);
-        }
-    }
 
     private void back() {
         if (step > 0) {
@@ -503,20 +442,36 @@ public class AnantPlayCoachService extends Service {
 
     private void copy(String url) {
         try {
-            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("AnantPlay index", url));
-            Diag.i("coach", "copied: " + url);
+            // v3.5.0 — THE CLIPBOARD RACE KILL: the clipboard write executes
+            // SYNCHRONOUSLY on the Main Looper BEFORE any advance (the 0.8 s
+            // glide stays cosmetic) — the exact URL is in the clipboard on
+            // the 1st tap, every time.
+            if (Looper.myLooper() != Looper.getMainLooper()) {
+                final String u = url;
+                main.post(() -> {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("AnantPlay index", u));
+                        Diag.i("coach", "copied (main looper): " + u);
+                    } catch (Throwable t) {
+                        Diag.w("coach", "copy: " + t);
+                    }
+                });
+            } else {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("AnantPlay index", url));
+                Diag.i("coach", "copied: " + url);
+            }
             if (nextButton != null && step < STEPS.length - 1)
-                nextButton.setText("Copied ✓ — Next step");
-            // v3.4.6.m — 1-TAP-COPY AUTO-ADVANCE on the URL steps (Steps 5 & 6,
-            // indices 4/5): the copy IS the step's action, so the coach glides
-            // on ~0.8 s after the URL lands in the clipboard (the user sees the
-            // ✓ first — never a dead Next tap on the paste steps).
-            if (step == 4 || step == 5) {
+                nextButton.setText("Copied — Next step");
+            // v3.5.0 — 1-TAP-COPY AUTO-ADVANCE on the two URL steps of the
+            // reordered flow (indices 3/4): the copy IS the step's action,
+            // so the coach glides on ~0.8 s after the URL is in the clipboard.
+            if (step == 3 || step == 4) {
                 final int atStep = step;
                 main.postDelayed(() -> {
                     try {
-                        if (step == atStep && (atStep == 4 || atStep == 5)) advance();
+                        if (step == atStep && (atStep == 3 || atStep == 4)) advance();
                     } catch (Throwable ignored) { }
                 }, 800);
             }
@@ -564,41 +519,20 @@ public class AnantPlayCoachService extends Service {
         // second addView() without the live grant is exactly the
         // BadTokenException/SecurityException pair. The card legitimately
         // stays; only the arrow is skipped.
-        if (!canCoach(this)) {
-            Diag.w("coach", "overlay grant lost before the target pointer — card stays, arrow skipped");
-            return;
-        }
-        try {
-            targetPointer = new TargetPointerView(this);
-            wm.addView(targetPointer, pointerParams());
-        } catch (android.view.WindowManager.BadTokenException | SecurityException denied) {
-            Diag.w("coach", "target pointer attach DENIED (card stays): " + denied);
-            removePointer();   // v3.4.6.m — zero leaked ghost arrow
-        } catch (Throwable t) {
-            Diag.w("coach", "target pointer attach: " + t);
-            removePointer();
-        }
+        // v3.5.0 — THE FLOATING POINTER IS DELETED (04:22–07:43 field audit:
+        // the blue → window pointed at wrong coordinates over posters, headers
+        // and the bottom nav). The card's own TARGET BADGE names the exact
+        // target; the second overlay window never attaches at all.
     }
 
     /**
      * v3.4.6.m — detach the target pointer ALONE (the card keeps its step).
-     * Every lane (a denied second addView, Finish Setup, onDestroy) goes
-     * through here, so a partially-attached arrow can never survive as a
-     * ghost window on top of another app.
      */
-    private void removePointer() {
-        try {
-            if (targetPointer != null) wm.removeView(targetPointer);
-        } catch (Throwable ignored) { }
-        targetPointer = null;
-    }
 
     private void removeOverlay() {
-        // v3.4.6.m — BOTH windows leave cleanly (the card AND the target
-        // pointer); each removal is independently guarded so one failing can
-        // never leak the other.
+        // v3.5.0 — the floating pointer window is DELETED; the overlay is the
+        // ONE coach card window (each removal stays independently guarded).
         try { if (card != null) wm.removeView(card); } catch (Throwable ignored) { }
-        removePointer();
         card = null;
     }
 
@@ -737,70 +671,7 @@ public class AnantPlayCoachService extends Service {
      * pulse discipline as the card's own arrow — a small 72×52 dp window that
      * intercepts ZERO touches (FLAG_NOT_TOUCHABLE) and never takes focus.
      */
-    private static final class TargetPointerView extends View {
-        private final android.graphics.Paint paint =
-                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Paint glow =
-                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final ValueAnimator pulse;
 
-        TargetPointerView(Context c) {
-            super(c);
-            paint.setColor(0xFF7DD3FC);
-            paint.setStyle(android.graphics.Paint.Style.STROKE);
-            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            glow.setColor(0x667DD3FC);
-            glow.setStyle(android.graphics.Paint.Style.STROKE);
-            glow.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            pulse = ValueAnimator.ofFloat(0f, 1f);
-            pulse.setDuration(500);
-            pulse.setRepeatCount(ValueAnimator.INFINITE);
-            pulse.setRepeatMode(ValueAnimator.REVERSE);
-            pulse.addUpdateListener(a -> invalidate());
-        }
-
-        @Override protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            try { pulse.start(); } catch (Throwable ignored) { }
-        }
-
-        @Override protected void onDetachedFromWindow() {
-            try { pulse.cancel(); } catch (Throwable ignored) { }
-            super.onDetachedFromWindow();
-        }
-
-        @Override protected void onDraw(android.graphics.Canvas canvas) {
-            try {
-                final float w = getWidth(), h = getHeight();
-                if (w <= 0 || h <= 0) return;
-                float t = pulse.getAnimatedFraction();
-                float alpha = 0.55f + 0.45f * t;   // the 4 Hz glow pulse
-                final float cy = h * 0.5f;
-                // the arrow points RIGHT (toward the target zone on screen).
-                float len = w * 0.52f;
-                float head = len * 0.5f;
-                float x0 = w * 0.18f, x1 = x0 + len;
-                glow.setStrokeWidth(9f);
-                glow.setAlpha((int) (255 * 0.45f * alpha));
-                paint.setStrokeWidth(4.5f);
-                paint.setAlpha((int) (255 * alpha));
-                canvas.drawLine(x0, cy, x1, cy, glow);
-                canvas.drawLine(x0, cy, x1, cy, paint);
-                for (int side = 0; side < 2; side++) {
-                    double a = (side == 0 ? Math.toRadians(150) : Math.toRadians(-150));
-                    float hx = x1 + (float) Math.cos(a) * head;
-                    float hy = cy + (float) Math.sin(a) * head;
-                    canvas.drawLine(x1, cy, hx, hy, glow);
-                    canvas.drawLine(x1, cy, hx, hy, paint);
-                }
-                // the glow dot riding just ahead of the tip (the tap zone cue).
-                glow.setStyle(android.graphics.Paint.Style.FILL);
-                glow.setAlpha((int) (255 * 0.5f * alpha));
-                canvas.drawCircle(x1 + 6f, cy, 6f * t + 2.5f, glow);
-                glow.setStyle(android.graphics.Paint.Style.STROKE);
-            } catch (Throwable ignored) { }
-        }
-    }
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);

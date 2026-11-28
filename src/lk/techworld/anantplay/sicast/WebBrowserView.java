@@ -1522,8 +1522,36 @@ public class WebBrowserView extends FrameLayout {
                 String page = null;
                 try { page = web == null ? null : web.getUrl(); } catch (Throwable ignored) { }
                 String pageUrl = page == null ? "" : page;
+                // v3.5.0 — TRAP #3: THE STRAY RED ▶ ON SEARCH RESULTS.
+                //
+                // ROOT CAUSE: the observer reports ANY <video> element with a
+                // sizeable rect. google.com/search and video.google.com paint a
+                // 120×80+ VIDEO-STYLE THUMBNAIL MARKER on promo tiles, so the
+                // rail fired, and with no real stream behind it the button
+                // rendered as a dead red ▶ — and, worse, it pushed a
+                // 'video-detected' frame carrying an EMPTY url (the dock then
+                // opened a URL-less item: the 00:00 spin).
+                // THE CONTRACT: a video-detected frame is only emitted when the
+                // page is NOT a search/portal surface AND there is a real
+                // playable stream behind it (http(s) src, a sniffed hit, or a
+                // valid YouTube /watch|/shorts|youtu.be id).
+                if (isSearchOrPortalPage(pageUrl)) {
+                    if (!lastVideoRectJson.isEmpty()) {
+                        lastVideoRectJson = "";
+                        MainActivity.shellRoute(act, "video-clear", "", "", "", false, 0L);
+                    }
+                    return;
+                }
                 boolean yt = YouTubeExtractor.videoIdOf(pageUrl) != null;
                 if (yt && url.isEmpty()) url = pageUrl;   // the page IS the handoff
+                // v3.5.0 — no playable stream ⇒ no button (never a dead ▶).
+                if (url.isEmpty()) {
+                    if (!lastVideoRectJson.isEmpty()) {
+                        lastVideoRectJson = "";
+                        MainActivity.shellRoute(act, "video-clear", "", "", "", false, 0L);
+                    }
+                    return;
+                }
                 // v3.4.6.m — THE HANDOFF GUARD (SSRF / credential hygiene): the
                 // rail only ever hands Flutter a PUBLIC http(s) URL. Loopback,
                 // private, link-local, multicast and `localhost`/`.local` hosts,
@@ -1567,6 +1595,18 @@ public class WebBrowserView extends FrameLayout {
      * bridge. An empty/absent URL is false — the caller then falls back to its
      * own sniffed hit.
      */
+    /**
+     * v3.5.0 — TRAP #3: true for a SEARCH / PORTAL surface (a results page, a
+     * video-hosting index, a promo hub) where a <video> element is never a real
+     * playable stream. The list is deliberately small and suffix-anchored so a
+     * real watch page (youtube.com/watch, /shorts, /embed, /live) is NEVER
+     * caught: those are matched by {@link YouTubeExtractor#videoIdOf} first and
+     * return false here.
+     */
+    static boolean isSearchOrPortalPage(String u) {
+        return PageSurface.isSearchOrPortal(u);
+    }
+
     static boolean isPublicHttpUrl(String u) {
         if (u == null) return false;
         String s = u.trim();
@@ -1826,6 +1866,72 @@ public class WebBrowserView extends FrameLayout {
 
     public void onPauseWeb() { try { web.onPause(); } catch (Throwable ignored) { } }
     public void onResumeWeb() { try { web.onResume(); rebuildStartPage(); } catch (Throwable ignored) { } }
+
+    // ══ v3.5.0 — THE DEEP-FREEZE (Blueprint A1/B1/B2/B8/B9 + Guardrail #6) ═══
+    // v5.5.0 — THE REF-COUNTED pauseTimers LAW (Guardrail #6): WebView
+    // .pauseTimers() freezes ALL WebViews in the PROCESS. A strict active
+    // count gates it: pauseTimers() fires ONLY when the LAST visible WebView
+    // freezes (activeVisibleCount == 0), and resumeTimers() ALWAYS runs
+    // BEFORE webView.onResume() when any WebView becomes visible again —
+    // the process-global freeze can never strand another live WebView.
+    private static final Object TIMER_GATE = new Object();
+    private static int activeVisibleCount;
+    private boolean timersPaused;
+
+    static int activeVisibleCount() { synchronized (TIMER_GATE) { return activeVisibleCount; } }
+
+    /** v3.5.0 — THE FULL DEEP-FREEZE (handoff/pause): stopLoading, pause the
+     *  view, ref-counted pauseTimers, JS media pause, the YouTube ad-skip
+     *  interval token cleared, and the suggestion debounce cancelled. Called
+     *  by MainActivity.onPause() and PlayActivity.launchNative() — the
+     *  Chromium renderer drops to ~0% CPU while the movie owns the screen. */
+    public void freezeDeep() {
+        try { web.stopLoading(); } catch (Throwable ignored) { }
+        try { web.onPause(); } catch (Throwable ignored) { }
+        synchronized (TIMER_GATE) {
+            activeVisibleCount = Math.max(0, activeVisibleCount - 1);
+            if (activeVisibleCount == 0 && !timersPaused) {
+                try { web.pauseTimers(); timersPaused = true; } catch (Throwable ignored) { }
+            }
+        }
+        try {
+            web.evaluateJavascript(
+                "try{document.querySelectorAll('video,audio').forEach(function(v){try{v.pause()}catch(e){}})}catch(e){}", null);
+        } catch (Throwable ignored) { }
+        // B2 — the leaked YouTube ad-skip interval (setInterval(tick,350))
+        try {
+            web.evaluateJavascript(
+                "try{if(window.__siYtAdTick){clearInterval(window.__siYtAdTick)}" +
+                "document.querySelectorAll('video,audio').forEach(function(v){try{v.pause()}catch(e){}})}catch(e){}", null);
+        } catch (Throwable ignored) { }
+        // B10 — the suggestion debounce dies with the freeze
+        try { if (suggestPending != null) ui.removeCallbacks(suggestPending); } catch (Throwable ignored) { }
+    }
+
+    /** v3.5.0 — THE MIRROR (resume): resumeTimers BEFORE webView.onResume(),
+     *  then media + page resume. Zero new channels, fully guarded. */
+    public void thawDeep() {
+        synchronized (TIMER_GATE) {
+            activeVisibleCount++;
+            if (timersPaused) {
+                try { web.resumeTimers(); timersPaused = false; } catch (Throwable ignored) { }
+            }
+        }
+        try { web.onResume(); } catch (Throwable ignored) { }
+        try { web.evaluateJavascript(
+            "try{document.querySelectorAll('video,audio').forEach(function(v){try{if(v.autoplay)v.play()}catch(e){}})}catch(e){}", null);
+        } catch (Throwable ignored) { }
+    }
+
+    /** v3.5.0 — the UI-thread cache clear for Storage &amp; Cache (the 20:36
+     *  crash kill: Chromium clears its own caches through the framework API;
+     *  the app NEVER recursively deletes live renderer dirs). */
+    public void clearWebViewCaches() {
+        try { web.clearCache(false); } catch (Throwable ignored) { }
+    }
+
+    /** The freeze-verify surface (DeepProbe L8): true after freezeDeep(). */
+    public boolean deepFrozen() { synchronized (TIMER_GATE) { return timersPaused; } }
     // (rebuildStartPage is a null-guarded no-op in headless mode)
 
     /** v3.2.0 — rebuild the quick-links chip row from the CURRENT prefs list
@@ -1870,6 +1976,9 @@ public class WebBrowserView extends FrameLayout {
             web.removeAllViews();
             web.destroy();
         } catch (Throwable ignored) { }
+        // v3.5.0 — B8: the static leak reference dies WITH the instance (the
+        // destroyed-context leak across renderer rebuilds is structurally gone).
+        if (androidAppView == this) androidAppView = null;
     }
 
     public WebView webView() { return web; }

@@ -14,7 +14,7 @@
 // Layer 1 (THIS FILE, Dart): the LIVE Flutter UI & channel audits —
 // executed INSIDE Dart against the live AppState (InheritedNotifier) and the
 // live AnantPlayBridge singleton hubs. v3.4.6.h EXPANDED the layer from 8 to
-// FOURTEEN audits (ids 85–98) so every visual/theme/font/icon/updater defect
+// FOURTEEN audits (ids 91–104) so every visual/theme/font/icon/updater defect
 // the v3.4.6.g field report exposed is now caught AUTOMATICALLY:
 //   H1  85 AppStateScope live rebuild + optimistic write
 //   H2  86 _ChannelHub singleton (0 cancel collisions)
@@ -33,7 +33,7 @@
 //   H11 95 Semantic Icon Registry (zero forbidden glyphs, Test Player = play)
 //   H12 96 Google search-engine contract
 //   H13 97 WatchHistory read-back round-trip
-//   H14 98 Zero-uncaught-Flutter-error session (0 Dart errors, else named)
+//   H14 104 Zero-uncaught-Flutter-error session (0 Dart errors, else named)
 //
 // v3.4.6.g — THE DOMAIN/ID COLLISION FIX (Trap #2): the native layer grew
 // from 56 (A–F) to 64 probes (A–G, G1–G8 = ids 57–64). The Dart layer USED to
@@ -42,8 +42,8 @@
 // cards overwriting each other. The Dart layer then moved to Domain H ids 65–78 (pre-v3.4.6.m)
 // — and v3.4.6.i killed the SECOND collision: the native v3.4.6.i Domain I
 // (the nine video-audit fix contracts) owns ids 65–73, so the Dart layer is
-// now **Domain H, ids 85–98**. The merged run is 100% unique sequential ids
-// 1..98 (84 native + 14 Dart) with zero duplicates.
+// now **Domain H, ids 91–104**. The merged run is 100% unique sequential ids
+// 1..104 (90 native + 14 Dart) with zero duplicates.
 // The verdict merges BOTH layers and every FAIL ✗ is printed at the very top
 // of the composed report — nothing is ever hidden.
 import 'dart:async';
@@ -117,7 +117,7 @@ class DeepDomain {
     // OverlayPortal bubble, Liquid Glass single-queue, browser ▶).
     DeepDomain('M', 'Silent Glass Player Fixes'),
     // v3.4.6.h — THE LIVE DART LAYER (Layer 1 of the honest audit), ids
-    // 85–98 (never colliding with native G's 57–64, the v3.4.6.i Domain I at
+    // 91–104 (never colliding with native G's 57–64, the v3.4.6.i Domain I at
     // 65–73, or the v3.4.6.m Domain M at 79–84).
     DeepDomain('H', 'Live Flutter UI (Dart)'),
   ];
@@ -148,7 +148,7 @@ List<DeepOutcome> decodeDeepOutcomes(Object? raw) {
   return raw.whereType<Map>().map(DeepOutcome.fromMap).toList(growable: false);
 }
 
-// ── LAYER 1: THE LIVE DART AUDITS (Domain H, ids 85–98) ─────────────────────
+// ── LAYER 1: THE LIVE DART AUDITS (Domain H, ids 91–104) ────────────────────
 
 /// The Layer-1 auditor: everything runs INSIDE Dart, against the LIVE
 /// AppState notifier and the LIVE AnantPlayBridge hubs — never against
@@ -162,18 +162,19 @@ class DartLayerAuditor {
   /// the audit lands as an honest FAIL instead of hanging the verdict.
   static const _auditTimeout = Duration(seconds: 3);
 
-  /// The first Dart-layer id. Native owns 1..84 (A–G plus the v3.4.6.i
-  /// Domain I at 65–73 and the v3.4.6.m Domain M at 79–84); the Dart layer
-  /// owns 85..98 (H) — so the merged run is unique sequential ids 1..98
-  /// (84 native + 14 Dart) with zero duplicates and zero gaps.
-  static const int firstId = 85;
+  /// The first Dart-layer id. Native owns 1..90 (A–G, the v3.4.6.i Domain I
+  /// at 65–73, the v3.4.6.m Domain M at 79–84 and the v3.5.0 Domain N at
+  /// 85–90); the Dart layer owns 91..104 (H) — so the merged run is unique
+  /// sequential ids 1..104 (90 native + 14 Dart) with zero duplicates and
+  /// zero gaps.
+  static const int firstId = 91;
 
-  /// Runs the 14 live Dart audits (ids 85–98, domain 'H').
+  /// Runs the 14 live Dart audits (ids 91–104, domain 'H').
   ///
   /// [onStart] fires the instant an audit begins and [onDone] the instant it
   /// lands, so the Help tab's live step-by-step feed streams the Dart layer
-  /// too (▶ Checking #85 … → ✓ #85 PASS) — the feed covers all 98 probes,
-  /// not just the native 73.
+  /// too (▶ Checking #91 … → ✓ #91 PASS) — the feed covers all 104 probes,
+  /// not just the native 90.
   static Future<List<DeepOutcome>> run(
     AppStateNotifier scope, {
     void Function(int id, String name)? onStart,

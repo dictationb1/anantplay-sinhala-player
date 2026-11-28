@@ -340,16 +340,16 @@ void main() {
       // stability grants are mandatory before the slide-4 Continue exists,
       // so the wizard completes the day-one LAW #3 contract and reaches 5.
 
-      // v3.4.6.m — the coach-gated ✓ Finish: complete the setup coach first.
+      // v3.4.6.m — the coach-gated Finish: complete the setup coach first.
       mockPerms['coach'] = true;
       final binding = TestWidgetsFlutterBinding.instance;
       binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      expect(find.text('✓ Finish'), findsOneWidget);
-      await tester.ensureVisible(find.text('✓ Finish'));
+      expect(find.text('Finish'), findsOneWidget);
+      await tester.ensureVisible(find.text('Finish'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('✓ Finish'), warnIfMissed: false);
+      await tester.tap(find.text('Finish'), warnIfMissed: false);
       await tester.pumpAndSettle();
 
       // THE assertion: OnboardingScreen is GONE, HomeScreen is rendered —
@@ -422,7 +422,7 @@ void main() {
       await tester.fling(find.byType(PageView), const Offset(-380, 0), 900);
       await tester.pumpAndSettle();
       // v3.4.6.d — the badge carries the exact installed version now.
-      expect(find.text('AnantPlay v3.9.2 Installed ✓'), findsOneWidget);
+      expect(find.text('AnantPlay v3.9.2 Installed'), findsOneWidget);
     });
   });
 
@@ -1511,7 +1511,7 @@ void main() {
       await tester.pump();
       await tester.fling(find.byType(PageView), const Offset(-380, 0), 900);
       await tester.pumpAndSettle();
-      expect(find.text('AnantPlay v3.9.2 Installed ✓'), findsOneWidget);
+      expect(find.text('AnantPlay v3.9.2 Installed'), findsOneWidget);
     });
   });
 
@@ -1910,7 +1910,7 @@ void main() {
       expect(find.text('Keep Cast ready'), findsOneWidget);
       // The install-updates grant IS already true (the mock) → both cards show
       // Enabled ✓ — the day-one guarantee the LAW #3 onboarding half demands.
-      expect(find.text('Enabled ✓'), findsNWidgets(2),
+      expect(find.text('Enabled'), findsNWidgets(2),
           reason: 'battery AND install-updates both granted → two Enabled ✓ badges');
       expect(unknownSourcesOpens, 0,
           reason: 'granted → the badge path, no settings page opened');

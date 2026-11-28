@@ -13,7 +13,7 @@ publish_to: "none"
 # NumberFormatException the moment any tool reads it. The `.b` lives in
 # android/app/build.gradle (versionName "3.4.6.b") and in AppInfo.
 # The APK identity stays in android/app/build.gradle (3.4.6.b / 30408).
-version: 3.4.6+30419
+version: 3.5.0+30500
 
 environment:
   sdk: ^3.10.0

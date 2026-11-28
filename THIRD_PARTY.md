@@ -126,12 +126,43 @@ The vendored **Mornye UI** stays **`LGPL-3.0-only`**: `ui/lib/mornye_ui/LICENSE|
 and `ui/assets/mornye/LICENSE|COPYING|NOTICE` are redistributed **unmodified**, so its weaker
 copyleft terms are never narrowed by the repository's GPL-3.0-only upgrade.
 
+## v3.5.0 — the network + audio engine dependencies (full attribution)
+
+Two engine dependencies join the Gradle graph in **v3.5.0**. Both are reached
+**reflectively** (see `CronetBridge.java` / `CodecPolicy.java`), so the pure-JVM
+verification lab still compiles the shipped backend against `libs/*.jar` alone.
+
+| Coordinate | Version | License | What it does | Shipped payload |
+| --- | --- | --- | --- | --- |
+| `com.google.android.gms:play-services-cronet` | `18.1.1` | **Apache-2.0** (Google Play services SDK terms) | the GMS **Cronet provider** — Chromium's network stack, HTTP/3-capable | classes only, **no `.so`** |
+| `androidx.media3:media3-datasource-cronet` | `1.11.1` | **Apache-2.0** | the Media3 `CronetDataSource` that drives that engine | classes only (version-locked to the `libs/` media3 1.11.1 jars) |
+| `org.jellyfin.media3:media3-ffmpeg-decoder` | `1.8.0+1` | **GPL-3.0** | the FFmpeg **audio** extension (AC3 / EAC3 / DTS / TrueHD / ALAC / MLP) | `libffmpegJNI.so` — **arm64-v8a only** in the release (x86_64 in the CI smoke twin) |
+
+`K_NET_ENGINE` (`Auto` / `Classic`) therefore controls something real: *Auto*
+installs the GMS Cronet provider once per process and every later playback
+request rides Chromium (falling back to `DefaultHttpDataSource` when Play
+Services has no provider); *Classic* keeps the default data source. Cookies and
+the 3-stage HTTP-403 relay ladder are identical on both lanes.
+
+**Video decoding stays strictly on hardware `MediaCodec`.** The FFmpeg extension
+is enabled in media3's `EXTENSION_RENDERER_MODE_ON` lane, which is consulted only
+where the platform has no decoder at all — for video that is the hardware-first
+selector's documented last resort, and the extension is the only path for the
+lossless/undecodable **audio** codecs above.
+
+`org.chromium.net:cronet-api` and every Maven `androidx.media3` module are
+excluded from resolution: `libs/` is the provider of record for media3, and the
+GMS provider owns the Cronet API at runtime — so the APK carries exactly one
+copy of every class.
+
 | Scope | License |
 | --- | --- |
 | This project's own code (`v3.4.6.m` onward) | **GPL-3.0-only** |
 | Historical releases `<= v3.4.6.l` | MIT (unchanged release history) |
 | Vendored Mornye UI | **LGPL-3.0-only** |
 | Media3 / Guava (`libs/`) | Apache-2.0 |
+| Play services Cronet provider + media3 Cronet DataSource | Apache-2.0 |
+| Jellyfin media3 FFmpeg audio decoder (v3.5.0) | GPL-3.0 |
 | `liquid_glass_easy` | MIT |
 | `flutter_riverpod`, `flutter_svg`, `cupertino_icons` | MIT |
 | Noto Sans Sinhala / Inter / Google Sans Flex | SIL OFL 1.1 |

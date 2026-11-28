@@ -103,11 +103,11 @@ android {
         applicationId = "lk.techworld.anantplay.sicast"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30419
-        versionName = "3.4.6.m"
-        // v3.4.6.m — the previous release identity (3.4.6.l / 30418) is the
+        versionCode = 30500
+        versionName = "3.5.0"
+        // v3.5.0 — the previous release identity (3.4.6.m / 30419) is the
         // LIVE updater tier until this build ships; build.sh enforces
-        // PREV_VERSION_CODE = 30418 so an in-place update can never downgrade.
+        // PREV_VERSION_CODE = 30419 so an in-place update can never downgrade.
         multiDexEnabled = true
 
         // v3.4.6 — the CI contract is ONE arm64 artifact below 50 MiB. The Flutter
@@ -200,6 +200,14 @@ android {
             // carried. Shipping path drops all but arm64-v8a; the CI smoke path
             // (-PsmokeAbi=x86_64) drops all but x86_64 instead.
             excludes += dropAbis.collect { "lib/${it}/**" }
+            // v3.5.0 — media3-ffmpeg-decoder ships libffmpegJNI.so for MANY
+            // ABIs. The release is arm64-v8a-only (the smoke twin is x86_64),
+            // so every other ABI's extension payload is dropped here exactly
+            // like the Flutter engine's — one ABI in, one ABI out.
+            excludes += ["lib/armeabi-v7a/libffmpegJNI.so", "lib/x86/libffmpegJNI.so",
+                         "lib/arm64-v8a/libffmpegJNI.so"].findAll {
+                it != "lib/${keepAbi}/libffmpegJNI.so"
+            }
         }
         resources {
             excludes += ["META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*"]
@@ -245,6 +253,31 @@ configurations.configureEach {
     exclude group: "com.google.guava", module: "listenablefuture"
     exclude group: "androidx.annotation", module: "annotation-experimental"
     exclude group: "androidx.concurrent", module: "concurrent-futures"
+    // v3.5.0 — THE MEDIA3 SINGLE-SOURCE RULE.
+    //
+    // media3-datasource-cronet 1.11.1 and media3-ffmpeg-decoder's POM both drag
+    // Maven media3 AARs (common/datasource/decoder/exoplayer/...). libs/ already
+    // ships the SAME 1.11.1 classes plus the extractor/HLS/DASH/container
+    // modules, so a second copy would be a duplicate-class build failure at
+    // :app:checkReleaseDuplicateClasses — and, worse, would silently dex an
+    // 1.8.0 exoplayer under the 1.11.1 backend. Every media3 MODULE is excluded
+    // from Maven resolution; the two extension AARs that have NO libs/ copy
+    // (datasource-cronet, ffmpeg-decoder) are re-added as the only Maven media3
+    // artifacts on the graph by the module-scoped excludes in `dependencies`.
+    exclude group: "androidx.media3", module: "media3-common"
+    exclude group: "androidx.media3", module: "media3-datasource"
+    exclude group: "androidx.media3", module: "media3-decoder"
+    exclude group: "androidx.media3", module: "media3-exoplayer"
+    exclude group: "androidx.media3", module: "media3-exoplayer-dash"
+    exclude group: "androidx.media3", module: "media3-exoplayer-hls"
+    exclude group: "androidx.media3", module: "media3-extractor"
+    exclude group: "androidx.media3", module: "media3-container"
+    exclude group: "androidx.media3", module: "media3-database"
+    exclude group: "androidx.media3", module: "media3-ui"
+    // cronet-api is provided by the GMS Cronet provider at RUNTIME (the
+    // Play-Services loader owns the real implementation); a compile-time
+    // cronet-api AAR would ship a second copy of the API jars.
+    exclude group: "org.chromium.net", module: "cronet-api"
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -274,6 +307,36 @@ dependencies {
             include: ["*.jar"])
     // The Flutter module AAR binding (include_flutter.groovy → :flutter).
     implementation project(":flutter")
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // v3.5.0 — THE REAL NETWORK ENGINE (K_NET_ENGINE "auto" is NOT a lie).
+    //
+    // v3.4.6 shipped a Settings toggle whose "Auto" lane resolved to nothing:
+    // the seam was documented but no engine was ever on the classpath. These
+    // three coordinates close that honestly:
+    //   · play-services-cronet — the GMS Cronet PROVIDER (the Play-Services
+    //     loader instantiates Chromium's network stack; no API surface is
+    //     imported at compile time);
+    //   · media3-datasource-cronet 1.11.1 — the DataSource that drives it,
+    //     version-locked to the media3 1.11.1 jars in libs/ (its POM asks for
+    //     cronet-api 143.7445.0 + kotlin-stdlib 2.2.10 — both resolved, both
+    //     classes-only, no extra .so);
+    //   · media3-ffmpeg-decoder — the REAL FFmpeg AUDIO extension (AC3/EAC3/
+    //     DTS/TrueHD/ALAC/MLP), GPL-3.0-only, arm64-v8a + x86_64 .so only; the
+    //     apk packaging block above drops every ABI the release does not ship.
+    //
+    // Both integrations are reached REFLECTIVELY (CronetBridge / CodecPolicy),
+    // so scripts/compile_check.sh and lab/run_lab.sh keep compiling the pure
+    // Java backend against libs/*.jar alone — 0 errors, zero fake wiring.
+    // ═══════════════════════════════════════════════════════════════════════
+    implementation "com.google.android.gms:play-services-cronet:18.1.1"
+    implementation "androidx.media3:media3-datasource-cronet:1.11.1"
+    // org.jellyfin.media3:media3-ffmpeg-decoder 1.8.0+1 — a MEDIA3 1.8.0 AAR
+    // (it pins media3 1.8.0 transitively). Media3 is backward compatible for
+    // this extension's surface and our 1.11.1 jars win the resolution, but the
+    // 1.8.0 transitive media3 AARs must never be dexed next to libs/*.jar —
+    // the duplicate-class policy below keeps ONE copy of every media3 module.
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.8.0+1")
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

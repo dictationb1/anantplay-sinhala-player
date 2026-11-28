@@ -26,7 +26,7 @@ Future<void> warmLiveVersion() async {
 /// (AppInfo.VERSION_NAME — the same source the gate itself reads), with a
 /// last-resort literal ONLY if the channel is unreachable. The About page
 /// and every check-for-update pill can never show a stale version again.
-const String kVisibleVersionFallback = 'v3.4.6.m';
+const String kVisibleVersionFallback = 'v3.5.0';
 
 /// The live installed identity, cached after the first successful appInfo()
 /// read and shared by every surface that used to read the dead literal.
@@ -131,7 +131,7 @@ Future<void> importBackupWithFeedback(
     if (ok) {
       await AppState.of(context).scope.refresh();
       if (!context.mounted) return;
-      _say(context, 'Imported $applied settings ✓');
+      _say(context, 'Imported $applied settings');
     } else {
       _say(context, 'Import failed · ${reply['error'] ?? 'invalid backup'}');
     }

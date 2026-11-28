@@ -157,6 +157,12 @@ class _ForceUpdateScreenState extends State<ForceUpdateScreen>
         case 'installer':
           _phase = _GatePhase.installer;
           _awaitingPermission = false;
+          // v3.5.0 — THE STALE "RESUMING INSTALLATION…" KILL: the handoff
+          // completes the permission→install transition, so the belt-and-
+          // braces message from _resumeInstall clears NOW (the 01:51–02:44
+          // field audit saw it linger permanently after Play Protect ate
+          // the sheet).
+          _resumedInstall = false;
           // v3.4.6.i — the verified APK is now cached (the download just
           // completed, or the cache-reuse lane fired): any further tap is
           // an INSTALLER RE-OPEN, never a re-download.
@@ -199,6 +205,11 @@ class _ForceUpdateScreenState extends State<ForceUpdateScreen>
     if (pending.pending) {
       setState(() => _resumedInstall = true);
       await AnantPlay.instance.installPendingUpdate();
+    } else {
+      // v3.5.0 — the stale "resuming installation…" line dies with the resume:
+      // the pending APK is gone (installed, swept or refused) — reset the flag
+      // so the gate renders its honest idle state, never a dead message.
+      if (_resumedInstall) setState(() => _resumedInstall = false);
     }
   }
 

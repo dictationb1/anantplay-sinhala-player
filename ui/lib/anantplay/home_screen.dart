@@ -923,9 +923,13 @@ class _ContinueWatching extends StatelessWidget {
             ),
             TextButton(
               // v3.4.6.c — Clear all (each row also has its own delete).
+              // v3.5.0 — THE OPTIMISTIC CLEAR (17:11–17:32, 21:53 field
+              // audit): the shell's history snapshot flips to EMPTY THIS
+              // frame (the user sees the section vanish immediately), then
+              // the native removals + one refresh reconcile underneath — a
+              // cleared row can never reappear after a navigation.
               onPressed: () {
-                // fire-and-forget per row, then one refresh — the scope
-                // notifies the shell itself; no context use after await.
+                AppState.of(context).scope.clearHistoryOptimistic();
                 for (final it in List<HistoryItem>.from(history)) {
                   AnantPlay.instance.removeHistory(it.key);
                 }
@@ -1034,9 +1038,12 @@ class _HistoryRow extends StatelessWidget {
                   IconButton(
                     tooltip: 'Remove',
                     visualDensity: VisualDensity.compact,
+                    // v3.5.0 — the opaque 40 dp hit target stays (the × is
+                    // 100% responsive), with the same optimistic removal.
                     icon: Icon(Icons.close_rounded,
                         size: 16, color: scheme.onSurfaceVariant),
                     onPressed: () {
+                      AppState.of(context).scope.removeHistoryOptimistic(item.key);
                       AnantPlay.instance.removeHistory(item.key);
                       AppState.of(context).scope.refresh();
                     },

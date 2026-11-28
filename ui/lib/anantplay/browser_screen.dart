@@ -79,7 +79,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
   /// The latest sniffed stream hits (newest last), pushed by the native side.
   List<Map<dynamic, dynamic>> _hits = const [];
   StreamSubscription<Map<dynamic, dynamic>>? _hitSub;
-  bool _dockOpen = true;
+  /// v3.5.0 — THE DOCK DEFAULT (K_SHOW_BROWSER_DOCK, default OFF): the
+  /// sniffed-streams/translator bottom dock stays hidden until the user
+  /// turns "Show stream & translator dock" on in Settings → Browser & Privacy.
+  /// Seeded false (the pref's default) and reconciled from the live mirror
+  /// on the first dependencies pass.
+  bool _dockOpen = false;
+  bool _dockSeeded = false;
   Brightness? _appliedTheme;
 
   /// v3.4.6.k — THE ZERO-AD YOUTUBE LANE: the last verified ad-free payload
@@ -149,6 +155,16 @@ class _BrowserScreenState extends State<BrowserScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         AnantPlay.instance.openNativeWeb(widget.initialUrl!);
       });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_dockSeeded) {
+      _dockSeeded = true;
+      // v3.5.0 — the K_SHOW_BROWSER_DOCK seed (default OFF).
+      _dockOpen = AppState.of(context).settings.showBrowserDock;
     }
   }
 

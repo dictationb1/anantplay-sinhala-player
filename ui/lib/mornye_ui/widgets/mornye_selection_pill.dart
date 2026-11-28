@@ -68,11 +68,14 @@ class MornyeSelectionPill extends StatefulWidget {
 
 class _MornyeSelectionPillState extends State<MornyeSelectionPill>
     with TickerProviderStateMixin {
-  int? _dragIndex;
+  // v3.5.0 — G3 (the paint-only drag): the per-frame drag state rides
+  // ValueNotifiers consumed inside an AnimatedBuilder at the ONE subtree
+  // that paints the pill — a drag NEVER rebuilds the whole widget subtree.
+  final ValueNotifier<int?> _dragIndexN = ValueNotifier<int?>(null);
   bool _dragCancelled = false;
   bool _pressed = false;
   int? _pressedIndex;
-  double? _dragAlignment;
+  final ValueNotifier<double?> _dragAlignmentN = ValueNotifier<double?>(null);
   int? _activePointer;
   final _foregroundKey = GlobalKey();
 
@@ -131,7 +134,7 @@ class _MornyeSelectionPillState extends State<MornyeSelectionPill>
   /// build, after the parent has applied a new selection, so a released pill
   /// never heads for the old slot first.
   void _followSelection(int selected, int count) {
-    if (_dragAlignment != null) return;
+    if (_dragAlignmentN.value != null) return;
     final shown = selected >= 0 && selected < count;
     final target = _slotAlignment(selected);
     final velocity = _releaseVelocity;
@@ -177,6 +180,8 @@ class _MornyeSelectionPillState extends State<MornyeSelectionPill>
   void dispose() {
     _press.dispose();
     _slide.dispose();
+    _dragIndexN.dispose();
+    _dragAlignmentN.dispose();
     super.dispose();
   }
 
@@ -195,8 +200,8 @@ class _MornyeSelectionPillState extends State<MornyeSelectionPill>
     }
     if (oldWidget.labels.length != widget.labels.length ||
         oldWidget.selectedIndex != widget.selectedIndex) {
-      _dragIndex = null;
-      _dragAlignment = null;
+      _dragIndexN.value = null;
+      _dragAlignmentN.value = null;
       _pressedIndex = null;
     }
   }
@@ -220,10 +225,11 @@ class _MornyeSelectionPillState extends State<MornyeSelectionPill>
     final alignment = Directionality.of(context) == TextDirection.rtl
         ? -position
         : position;
-    setState(() {
-      _dragIndex = logical;
-      _dragAlignment = alignment;
-    });
+    // v3.5.0 — G3: the drag update is PAINT-ONLY (two ValueNotifier writes,
+    // zero whole-subtree setState per frame) — the slide controller's own
+    // repaint carries the pill; the label swap happens at the index flip.
+    _dragIndexN.value = logical;
+    _dragAlignmentN.value = alignment;
     _slideTarget = null;
     _slide.value = alignment;
   }
@@ -242,7 +248,7 @@ class _MornyeSelectionPillState extends State<MornyeSelectionPill>
   Widget build(BuildContext context) {
     final count = widget.labels.length;
     if (count == 0) return const SizedBox.shrink();
-    final selected = _dragIndex ?? _pressedIndex ?? widget.selectedIndex;
+    final selected = _dragIndexN.value ?? _pressedIndex ?? widget.selectedIndex;
     _followSelection(selected, count);
     final scheme = Theme.of(context).colorScheme;
     final lensEnabled =
@@ -282,7 +288,7 @@ class _MornyeSelectionPillState extends State<MornyeSelectionPill>
         setState(() {
           _pressed = false;
           _pressedIndex = null;
-          _dragAlignment = null;
+          _dragAlignmentN.value = null;
         });
       },
       onPointerCancel: (event) {
@@ -293,7 +299,7 @@ class _MornyeSelectionPillState extends State<MornyeSelectionPill>
           _dragCancelled = true;
           _pressed = false;
           _pressedIndex = null;
-          _dragAlignment = null;
+          _dragAlignmentN.value = null;
         });
       },
       child: Padding(
@@ -306,10 +312,10 @@ class _MornyeSelectionPillState extends State<MornyeSelectionPill>
             onHorizontalDragUpdate: (event) =>
                 _preview(event.localPosition.dx, constraints.maxWidth),
             onHorizontalDragEnd: (details) {
-              final index = _dragIndex;
+              final index = _dragIndexN.value;
               setState(() {
-                _dragIndex = null;
-                _dragAlignment = null;
+                _dragIndexN.value = null;
+                _dragAlignmentN.value = null;
                 // The pill leaves the finger at the finger's speed.
                 _releaseVelocity = _alignmentVelocity(
                   details.velocity.pixelsPerSecond.dx,
@@ -319,8 +325,8 @@ class _MornyeSelectionPillState extends State<MornyeSelectionPill>
               if (index != null && !_dragCancelled) widget.onChanged(index);
             },
             onHorizontalDragCancel: () => setState(() {
-              _dragIndex = null;
-              _dragAlignment = null;
+              _dragIndexN.value = null;
+              _dragAlignmentN.value = null;
             }),
             child: Stack(
               fit: StackFit.passthrough,

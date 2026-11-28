@@ -42,6 +42,22 @@ plugins {
     id "com.android.application" version "9.3.1" apply false
 }
 
+// v3.5.0 — THE MAVEN REPOSITORIES THE v3.5.0 ENGINE DEPS RESOLVE FROM.
+//
+// pluginManagement.repositories is for PLUGINS only; project dependencies
+// (Cronet, Media3's Cronet DataSource, the FFmpeg audio decoder) resolve from
+// dependencyResolutionManagement. google() + mavenCentral() are declared there
+// with FAIL_ON_PROJECT_REPOS so the single source of truth is this block —
+// exactly the repositories the v3.4.6 Gradle host already resolved media3
+// from through its default chain, now stated explicitly.
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
 include ":app"
 
 rootProject.name = "anantplay_host"

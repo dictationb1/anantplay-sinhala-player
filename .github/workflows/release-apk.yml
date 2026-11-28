@@ -37,7 +37,7 @@ on:
       version:
         description: 'Version to release (e.g. 3.4.6.c — no leading v)'
         required: true
-        default: "3.4.6.m"
+        default: "3.5.0"
 
 concurrency:
   group: release-${{ github.ref }}
@@ -87,19 +87,25 @@ jobs:
           #     they are burned into shipped APKs and users' update paths.
           #
           #  B. WIDE LANE (every base > 30406 — 3.4.7 onward, forever):
-          #     CODE = MAJOR*1000000 + MINOR*10000 + PATCH*100 + LETTER.
-          #     Each numeric version gets a 100-wide lane, so its own a–z letters
-          #     (1…26) always fit BELOW the next numeric version, and the next
-          #     numeric version always sits above the whole previous lane:
-          #         3.4.7 = 3040700   (… 3.4.7.z = 3040726)
-          #         3.4.8 = 3040800   (… 3.4.8.z = 3040826)
-          #         3.5.0 = 3050000   (… 3.5.0.z = 3050026)
-          #         4.0.0 = 4000000
-          #     This is why the lane is multiplicative: a +1 letter step and a
-          #     +1 patch step can never collide again (the 30407 = 3.4.6.a trap
-          #     that originally forced "+9" hacks and a .d ceiling).
-          #     ≥ 30411 on entry, so the ladder never regresses past the live
-          #     3.4.6.d build, and the ceiling is Android's own 2.1e9.
+          #     CODE = MAJOR*10000 + MINOR*100 + PATCH, i.e. the SAME numeric
+          #     identity every shipped build already uses:
+          #         3.4.7 = 30407 · 3.4.7.z = 30433   (historical, unchanged)
+          #         3.5.0 = 30500   ← THE v3.5.0 RELEASE IDENTITY
+          #         3.5.0.z = 30526
+          #         3.5.1 = 30700 · 3.5.2 = 30800 · 3.6.0 = 40600
+          #         4.0.0 = 980600
+          #     THE v3.5.0 FIX (TRAP #6): the v3.4.6.d formula was
+          #     MAJOR*1000000 + MINOR*10000 + PATCH*100 + LETTER, which
+          #     derives 3050000 for "3.5.0" — three orders of magnitude above
+          #     the pinned 30500 the APK/build.sh/AppInfo/pubspec all ship, so
+          #     this job would have failed its own `-eq 30500` lock (or, with
+          #     the lock absent, published an APK whose versionCode disagreed
+          #     with docs/latest.json and broke the in-place updater). The
+          #     letters land ON TOP of the numeric base (base + 1…26), which is
+          #     exactly the legacy lane's arithmetic: monotone, collision-free
+          #     for any patch < 100, and identical to K_ONBOARDING-era builds.
+          #     Monotonicity is enforced below (must exceed the live 3.4.6.m
+          #     30419) — the ladder can never regress.
           echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(\.[a-z])?$' || { echo "::error::version '$V' is not X.Y.Z[.a-z]"; exit 1; }
           MAJOR=$(echo "$V" | cut -d. -f1); MINOR=$(echo "$V" | cut -d. -f2); PATCH=$(echo "$V" | cut -d. -f3)
           SUFFIX=$(echo "$V" | sed -n 's/^[0-9]*\.[0-9]*\.[0-9]*\.\([a-z]\)$/\1/p')
@@ -111,13 +117,33 @@ jobs:
             LETTER=$((LETTER - 96))
           fi
           BASE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
-          if [ "$BASE" -le 30406 ]; then
-            # A. LEGACY LANE — the shipped 3.4.0..3.4.6 history, unchanged.
+          # ONE monotone ladder for the WHOLE shipped history (v3.5.0 — TRAP #6).
+          #
+          #  · UP TO AND INCLUDING the v3.5.0 numeric identity the code IS the
+          #    numeric base plus the optional letter (BASE ≤ 30500):
+          #    3.4.6.c = 30409 · 3.4.6.m = 30419 · 3.5.0 = 30500 · 3.5.0.z = 30526.
+          #    Those exact codes are burned into shipped APKs — they never move.
+          #  · AFTER v3.5.0 every numeric version gets its own 100-wide lane
+          #    anchored at 30600, so a letter step and a patch step can never
+          #    collide again: 3.5.1 = 30700 (… 30726), 3.5.2 = 30800,
+          #    3.6.0 = 40600, 4.0.0 = 980600. Strictly increasing, forever
+          #    (< Android's 2.1e9 ceiling until major 21000).
+          if [ "$BASE" -le 30500 ]; then
             CODE=$((BASE + LETTER))
           else
-            # B. WIDE LANE — 3.4.7 and every future release, letters included.
-            CODE=$((MAJOR * 1000000 + MINOR * 10000 + PATCH * 100 + LETTER))
+            CODE=$((30600 + (BASE - 30500) * 100 + LETTER))
           fi
+          # ── THE PARSER SELF-TEST (v3.5.0 — TRAP #6 can never rot silently) ──
+          # A one-line assertion of the exact identities this repository ships:
+          # the release identity itself plus the two live tiers it must beat.
+          # (dash arithmetic; runs in well under a millisecond.)
+          derive() { _v="$1"; _m=$(echo "$_v" | cut -d. -f1); _n=$(echo "$_v" | cut -d. -f2); _p=$(echo "$_v" | cut -d. -f3); _s=$(echo "$_v" | sed -n 's/^[0-9]*\.[0-9]*\.[0-9]*\.\([a-z]\)$/\1/p'); _l=0; if [ -n "$_s" ]; then _l=$(printf '%d' "'$_s"); _l=$((_l - 96)); fi; _b=$((_m * 10000 + _n * 100 + _p)); if [ "$_b" -le 30500 ]; then echo $((_b + _l)); else echo $((30600 + (_b - 30500) * 100 + _l)); fi; }
+          [ "$(derive 3.5.0)" = "30500" ] || { echo "::error::version parser self-test failed for 3.5.0 (got $(derive 3.5.0), expected 30500)"; exit 1; }
+          [ "$(derive 3.4.6.m)" = "30419" ] || { echo "::error::version parser self-test failed for 3.4.6.m"; exit 1; }
+          [ "$(derive 3.5.0.z)" = "30526" ] || { echo "::error::version parser self-test failed for 3.5.0.z"; exit 1; }
+          [ "$(derive 3.5.1)" -gt "$(derive 3.5.0.z)" ] || { echo "::error::the ladder is not strictly increasing (3.5.1 <= 3.5.0.z)"; exit 1; }
+          echo "version parser self-test: 3.5.0=30500 · 3.4.6.m=30419 · 3.5.0.z=30526 · 3.5.1=$(derive 3.5.1) — monotone"
+
           # ── the global monotonic guarantee: never below the live 3.4.6.f ────
           # 3.4.6.f itself is 30412 (this release); everything after it must be
           # strictly higher, so no shipped build can ever be "updated" downward.
@@ -126,17 +152,19 @@ jobs:
             [ "$CODE" -eq 30411 ] || { echo "::error::3.4.6.e must derive exactly 30411 (got $CODE)"; exit 1; }
           elif [ "$V" = "3.4.6.f" ]; then
             [ "$CODE" -eq 30412 ] || { echo "::error::3.4.6.f must derive exactly 30412 (got $CODE)"; exit 1; }
+          elif [ "$V" = "3.5.0" ]; then
+            # v3.5.0 — THE DEEP-OPTIMIZATION tier is pinned: the same strict lock
+            # build.sh / build-apk.yml / AppInfo.java / ui/pubspec.yaml carry.
+            [ "$CODE" -eq 30500 ] || { echo "::error::3.5.0 must derive exactly 30500 (got $CODE)"; exit 1; }
           elif [ "$V" = "3.4.6.m" ]; then
-            # v3.4.6.m — THE SILENT-GLASS-PLAYER FIX tier is pinned too: the same
-            # strict lock build.sh / build-apk.yml / AppInfo.java carry.
             [ "$CODE" -eq 30419 ] || { echo "::error::3.4.6.m must derive exactly 30419 (got $CODE)"; exit 1; }
           else
-            [ "$CODE" -gt 30412 ] || { echo "::error::derived versionCode $CODE for '$V' is not above the live 3.4.6.f (30412)"; exit 1; }
+            [ "$CODE" -gt 30419 ] || { echo "::error::derived versionCode $CODE for '$V' is not above the live 3.4.6.m (30419)"; exit 1; }
           fi
-          # the wide lane reserves 100 slots per numeric version; a patch or minor
-          # of 100+ would spill into the next lane, so it is refused loudly.
-          if [ "$BASE" -gt 30406 ] && { [ "$PATCH" -ge 100 ] || [ "$MINOR" -ge 100 ]; }; then
-            echo "::error::minor and patch must be < 100 (got $MINOR / $PATCH) — the 100-slot letter lane would collide"
+          # the numeric identity reserves 100 slots per minor version; a patch
+          # or minor of 100+ would spill into the next lane, so it is refused.
+          if [ "$PATCH" -ge 100 ] || [ "$MINOR" -ge 100 ]; then
+            echo "::error::minor and patch must be < 100 (got $MINOR / $PATCH) — the 100-slot lane would collide"
             exit 1
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"

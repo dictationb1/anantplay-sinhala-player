@@ -433,9 +433,9 @@ void main() {
   });
 
   group('v3.4.6.h version identity', () {
-    test('pubspec carries 3.4.6+30419 (pure integer build number)', () {
+    test('pubspec carries 3.5.0+30500 (pure integer build number)', () {
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(RegExp(r'^version: 3\.4\.6\+30419$', multiLine: true).hasMatch(pubspec), isTrue);
+      expect(RegExp(r'^version: 3\.5\.0\+30500$', multiLine: true).hasMatch(pubspec), isTrue);
       expect(pubspec.contains('3.4.6.h+30414'), isFalse,
           reason: 'pub-semver forbids the 4-part core in the version field');
     });
@@ -447,7 +447,7 @@ void main() {
       // fallback that matches the current release.
       expect(feedback.contains('kLiveVersion'), isTrue);
       expect(feedback.contains("kVisibleVersion = 'v3.4.6"), isFalse);
-      expect(feedback.contains("kVisibleVersionFallback = 'v3.4.6.m'"), isTrue);
+      expect(feedback.contains("kVisibleVersionFallback = 'v3.5.0'"), isTrue);
       expect(feedback.contains("kVisibleVersionFallback = 'v3.4.6.l'"), isFalse);
     });
   });

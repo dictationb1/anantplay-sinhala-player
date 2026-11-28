@@ -55,6 +55,7 @@ javac -encoding UTF-8 -nowarn -cp lab/out/classes -d lab/out/classes \
   src/lk/techworld/anantplay/sicast/DlnaEndpoint.java \
   src/lk/techworld/anantplay/sicast/DlnaRenderer.java \
   src/lk/techworld/anantplay/sicast/StreamSniffer.java \
+  src/lk/techworld/anantplay/sicast/AdBlockEngine.java \
   src/lk/techworld/anantplay/sicast/NetPolicy.java \
   src/lk/techworld/anantplay/sicast/TitleCleaner.java \
   src/lk/techworld/anantplay/sicast/DohResolver.java \
@@ -67,6 +68,10 @@ javac -encoding UTF-8 -nowarn -cp lab/out/classes -d lab/out/classes \
   src/lk/techworld/anantplay/sicast/AppInfo.java \
   src/lk/techworld/anantplay/sicast/OtaConfigSync.java \
   src/lk/techworld/anantplay/sicast/YouTubeExtractor.java \
+  src/lk/techworld/anantplay/sicast/CronetBridge.java \
+  src/lk/techworld/anantplay/sicast/PageSurface.java \
+  src/lk/techworld/anantplay/sicast/ThermalGuard.java \
+  src/lk/techworld/anantplay/sicast/NetProfiles.java \
   lab/ReceiverLab.java
 
 echo "── run the cast-protocol lab (GATING)"

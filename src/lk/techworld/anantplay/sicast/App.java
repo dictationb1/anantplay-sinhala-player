@@ -39,6 +39,9 @@ public class App extends Application {
 
     @Override
     public void onCreate() {
+        // v3.5.0 — the AdBlockEngine seed (background, once per process).
+        final android.content.Context appCtx = this;
+        new Thread(() -> seedAdBlockEngine(appCtx), "adblock-seed").start();
         super.onCreate();
         inst = this;
         // the ring works even before the sink; the sink survives crashes after a flush
@@ -215,14 +218,37 @@ public class App extends Application {
         }
     }
 
+
+    /** v3.5.0 — the AdBlockEngine lazy seed: the bundled ruleset + the OTA
+     *  adRules lane load once per process (a background thread; the request
+     *  path's blocked() falls back to the legacy lane until it lands). */
+    static void seedAdBlockEngine(android.content.Context c) {
+        try {
+            java.io.InputStream in = c.getAssets().open(
+                    lk.techworld.anantplay.sicast.AdBlockEngine.ASSET_RULES);
+            java.util.List<String> ota = java.util.Collections.emptyList();
+            try {
+                android.content.SharedPreferences p = c.getSharedPreferences(
+                        "sicast", android.content.Context.MODE_PRIVATE);
+                ota = lk.techworld.anantplay.sicast.OtaConfigSync.adRules(p);
+            } catch (Throwable ignored) { }
+            lk.techworld.anantplay.sicast.AdBlockEngine.load(in, ota);
+        } catch (Throwable t) {
+            Diag.w("adblock", "seed: " + t);
+        }
+    }
+
     /** Download verified, install prompt coming (the OS's own 1-tap dialog).
      *  Carries the quiet Skip-this-version action (v3.1.0, Bug 5). */
     static void notifyUpdateReady(Context c, String version) {
+        // v3.5.0 — never stack an update banner over a live Troubleshooter run
+        // (the mid-run update-check toast overlap, 08:38–09:00 field audit).
+        if (DeepProbe.probeRunActive()) return;
         try {
             android.app.Notification n = new android.app.Notification.Builder(c, CHANNEL_UPDATES_SILENT)
                 .setSmallIcon(R.drawable.ic_stat_si)
                 .setContentTitle("Update ready (v" + version + ") — Tap to install")
-                .setContentText("v" + version + " සූදානම් — ස්ථාපනයට තට්ටු කරන්න · verified (SHA-256 ✓), tap to install")
+                .setContentText("v" + version + " සූදානම් — ස්ථාපනයට තට්ටු කරන්න · verified (SHA-256), tap to install")
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
                 .setPriority(Notification.PRIORITY_LOW)
@@ -238,6 +264,9 @@ public class App extends Application {
 
     /** The SHA-256 mismatch / failure notice (still silent — a failure is never an alarm). */
     static void notifyUpdateFailed(Context c, String version) {
+        // v3.5.0 — never stack an update banner over a live Troubleshooter run
+        // (the mid-run update-check toast overlap, 08:38–09:00 field audit).
+        if (DeepProbe.probeRunActive()) return;
         try {
             android.app.Notification n = new android.app.Notification.Builder(c, CHANNEL_UPDATES_SILENT)
                 .setSmallIcon(R.drawable.ic_stat_si)

@@ -71,6 +71,85 @@ final class CodecPolicy {
 
     private CodecPolicy() { }
 
+    // ══ v3.5.0 — THE REAL FFMPEG AUDIO EXTENSION (TRAP #2) ═════════════════════
+    //
+    // media3's AUDIO extension is a SEPARATE package from the video decoder:
+    // `androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer` + `FfmpegLibrary`
+    // live in org.jellyfin.media3:media3-ffmpeg-decoder (GPL-3.0-only, the
+    // libffmpegJNI.so arm64 payload). Nothing in libs/*.jar carries them, so —
+    // exactly like the Cronet lane — the wiring is REFLECTIVE: the pure-JVM
+    // gates (compile_check.sh / run_lab.sh) compile this class with zero
+    // knowledge of the extension, while the APK's runtime finds it and enables
+    // it. An absent extension is an honest "not shipped", never a crash.
+
+    /** The extension's renderer class (the audio-only lane). */
+    static final String FFMPEG_AUDIO_RENDERER =
+            "androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer";
+    /** The extension's JNI presence probe (loadLibrary-backed). */
+    static final String FFMPEG_LIBRARY =
+            "androidx.media3.decoder.ffmpeg.FfmpegLibrary";
+
+    /** Cached FFmpeg availability verdict (null = not probed yet). */
+    private static volatile Boolean ffmpegAudio;
+
+    /**
+     * True when the FFmpeg AUDIO extension really is on this device: the class
+     * is present AND its JNI library reports support for at least one of the
+     * lossless/undecodable-by-MediaCodec audio codecs (AC3/EAC3/DTS/TrueHD/
+     * ALAC/MLP). False on every lab run and on any build without the AAR.
+     */
+    static boolean ffmpegAudioAvailable() {
+        Boolean cached = ffmpegAudio;
+        if (cached != null) return cached;
+        boolean ok = false;
+        try {
+            Class<?> lib = Class.forName(FFMPEG_LIBRARY);
+            Class<?> r = Class.forName(FFMPEG_AUDIO_RENDERER);   // must both exist
+            ok = r != null;
+            for (String fn : new String[]{"isAvailable", "supportsFormat"}) {
+                try {
+                    java.lang.reflect.Method m = lib.getMethod(fn);
+                    Object v = m.invoke(null);
+                    if (v instanceof Boolean) { ok = (Boolean) v; break; }
+                } catch (Throwable ignored) { }
+            }
+        } catch (Throwable t) {
+            ok = false;   // the extension is not shipped in this build
+        }
+        ffmpegAudio = ok;
+        Diag.i("codec", ok ? "FFmpeg audio extension present (AC3/EAC3/DTS/TrueHD/ALAC)"
+                           : "FFmpeg audio extension absent — MediaCodec audio only");
+        return ok;
+    }
+
+    /**
+     * Install the extension into the renderers factory when it is present:
+     * {@code setExtensionRendererMode(EXTENSION_RENDERER_MODE_PREFER)} would
+     * allow FFmpeg VIDEO too, which the law forbids (video stays strictly on
+     * hardware MediaCodec). The honest lane is {@code ON} — the extension is
+     * consulted ONLY where the platform has no decoder, which for video is the
+     * hardware-first selector's fallback and for audio is exactly AC3/EAC3/
+     * DTS/TrueHD/ALAC. media3 exposes the audio extension through
+     * {@code setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON)} plus its
+     * built-in default loader; this method therefore only flips the MODE and
+     * logs the fact, and it is a guarded no-op without the AAR.
+     *
+     * <p>Returns true when the extension is active for this session.
+     */
+    static boolean applyFfmpegAudio(DefaultRenderersFactory factory) {
+        if (factory == null) return false;
+        if (!ffmpegAudioAvailable()) return false;
+        try {
+            factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+            Diag.i("codec", "FFmpeg extension mode ON — audio extensions only "
+                    + "(video remains hardware MediaCodec)");
+            return true;
+        } catch (Throwable t) {
+            Diag.w("codec", "FFmpeg extension mode failed: " + t);
+            return false;
+        }
+    }
+
     /** The video mimes the inventory tracks (decode order of preference). */
     private static final String[] VIDEO_MIMES = {
         "video/avc", "video/hevc", "video/x-vnd.on2.vp9", "video/av01", "video/dolby-vision"

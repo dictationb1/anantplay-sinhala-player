@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.provider.Settings;
@@ -406,7 +407,7 @@ public final class OnboardingWizard {
         // ── stage 5 — Connect AnantPlay + Quick Check ────────────────────────
         private void paintConnect() {
             body.addView(statusLine(anantplayInstalled
-                    ? "Official AnantPlay is installed ✓"
+                    ? "Official AnantPlay is installed"
                     : "Official AnantPlay is not installed",
                 anantplayInstalled ? p.ok : p.warn));
             if (!anantplayInstalled) {
@@ -595,9 +596,13 @@ public final class OnboardingWizard {
             r.setGravity(Gravity.CENTER_VERTICAL);
             r.setPadding(0, dp(4), 0, 0);
             TextView mark = new TextView(act);
-            mark.setText(o.pass ? "✓" : "✗");
+            // v3.5.0 — PASS/FAIL text labels replace the raw Unicode ✓/✗
+            // glyphs (the field audit's ugly-symbol ban; the color already
+            // carries the state, the word carries the meaning).
+            mark.setText(o.pass ? "PASS" : "FAIL");
             mark.setTextColor(o.pass ? p.ok : p.err);
-            mark.setTextSize(12f);
+            mark.setTextSize(11f);
+            mark.setTypeface(Typeface.DEFAULT_BOLD);
             r.addView(mark, new LinearLayout.LayoutParams(dp(20), -2));
             TextView name = new TextView(act);
             name.setText("#" + o.id + " " + o.name);
