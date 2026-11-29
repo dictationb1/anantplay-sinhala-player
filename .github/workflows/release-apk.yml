@@ -37,7 +37,7 @@ on:
       version:
         description: 'Version to release (e.g. 3.4.6.c — no leading v)'
         required: true
-        default: "3.5.0"
+        default: "3.5.0.a"
 
 concurrency:
   group: release-${{ github.ref }}
@@ -139,6 +139,7 @@ jobs:
           # (dash arithmetic; runs in well under a millisecond.)
           derive() { _v="$1"; _m=$(echo "$_v" | cut -d. -f1); _n=$(echo "$_v" | cut -d. -f2); _p=$(echo "$_v" | cut -d. -f3); _s=$(echo "$_v" | sed -n 's/^[0-9]*\.[0-9]*\.[0-9]*\.\([a-z]\)$/\1/p'); _l=0; if [ -n "$_s" ]; then _l=$(printf '%d' "'$_s"); _l=$((_l - 96)); fi; _b=$((_m * 10000 + _n * 100 + _p)); if [ "$_b" -le 30500 ]; then echo $((_b + _l)); else echo $((30600 + (_b - 30500) * 100 + _l)); fi; }
           [ "$(derive 3.5.0)" = "30500" ] || { echo "::error::version parser self-test failed for 3.5.0 (got $(derive 3.5.0), expected 30500)"; exit 1; }
+          [ "$(derive 3.5.0.a)" = "30501" ] || { echo "::error::version parser self-test failed for 3.5.0.a (got $(derive 3.5.0.a), expected 30501)"; exit 1; }
           [ "$(derive 3.4.6.m)" = "30419" ] || { echo "::error::version parser self-test failed for 3.4.6.m"; exit 1; }
           [ "$(derive 3.5.0.z)" = "30526" ] || { echo "::error::version parser self-test failed for 3.5.0.z"; exit 1; }
           [ "$(derive 3.5.1)" -gt "$(derive 3.5.0.z)" ] || { echo "::error::the ladder is not strictly increasing (3.5.1 <= 3.5.0.z)"; exit 1; }
@@ -153,13 +154,20 @@ jobs:
           elif [ "$V" = "3.4.6.f" ]; then
             [ "$CODE" -eq 30412 ] || { echo "::error::3.4.6.f must derive exactly 30412 (got $CODE)"; exit 1; }
           elif [ "$V" = "3.5.0" ]; then
-            # v3.5.0 — THE DEEP-OPTIMIZATION tier is pinned: the same strict lock
-            # build.sh / build-apk.yml / AppInfo.java / ui/pubspec.yaml carry.
+            # v3.5.0 — the published deep-optimization tier stays pinned.
             [ "$CODE" -eq 30500 ] || { echo "::error::3.5.0 must derive exactly 30500 (got $CODE)"; exit 1; }
+          elif [ "$V" = "3.5.0.a" ]; then
+            # v3.5.0.a — THE MORPHE PLAYER LETTER PATCH is pinned: the same
+            # strict lock build.sh / build-apk.yml / AppInfo.java /
+            # ui/pubspec.yaml carry (3.5.0.a = 30500 + 1).
+            [ "$CODE" -eq 30501 ] || { echo "::error::3.5.0.a must derive exactly 30501 (got $CODE)"; exit 1; }
           elif [ "$V" = "3.4.6.m" ]; then
             [ "$CODE" -eq 30419 ] || { echo "::error::3.4.6.m must derive exactly 30419 (got $CODE)"; exit 1; }
           else
-            [ "$CODE" -gt 30419 ] || { echo "::error::derived versionCode $CODE for '$V' is not above the live 3.4.6.m (30419)"; exit 1; }
+            # v3.5.0.a — the live tier is 3.5.0 / 30500 now: every derived
+            # code must sit strictly above it (the pinned legacy tiers below
+            # are exact-equality branches and never reach this check).
+            [ "$CODE" -gt 30500 ] || { echo "::error::derived versionCode $CODE for '$V' is not above the live 3.5.0 (30500)"; exit 1; }
           fi
           # the numeric identity reserves 100 slots per minor version; a patch
           # or minor of 100+ would spill into the next lane, so it is refused.

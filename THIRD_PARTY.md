@@ -137,6 +137,8 @@ verification lab still compiles the shipped backend against `libs/*.jar` alone.
 | `com.google.android.gms:play-services-cronet` | `18.1.1` | **Apache-2.0** (Google Play services SDK terms) | the GMS **Cronet provider** — Chromium's network stack, HTTP/3-capable | classes only, **no `.so`** |
 | `androidx.media3:media3-datasource-cronet` | `1.11.1` | **Apache-2.0** | the Media3 `CronetDataSource` that drives that engine | classes only (version-locked to the `libs/` media3 1.11.1 jars) |
 | `org.jellyfin.media3:media3-ffmpeg-decoder` | `1.8.0+1` | **GPL-3.0** | the FFmpeg **audio** extension (AC3 / EAC3 / DTS / TrueHD / ALAC / MLP) | `libffmpegJNI.so` — **arm64-v8a only** in the release (x86_64 in the CI smoke twin) |
+| `NewPipeExtractor` (TeamNewPipe) | `v0.27.1` | **GPL-3.0** | the Tier-1 YouTube extractor (`ExtractorRouter`: streams, itags, subtitle tracks; a pure-Java `Downloader` bridge — no OkHttp) | vendored as `libs/NewPipeExtractor-v0.27.1.jar` + its exact JitPack runtime set (`nanojson`, `jsoup`, `jsr305`, `protobuf-javalite`, `rhino`, `rhino-engine`) — source: https://github.com/TeamNewPipe/NewPipeExtractor |
+| `media3-effect` (androidx) | `1.11.1` | Apache-2.0 | the real-time GPU video-effects pipeline (`CinemaVideoEffects`: RgbAdjustment / HslAdjustment / Contrast / SeparableConvolution on `ExoPlayer.setVideoEffects`) | vendored as `libs/media3-effect-1.11.1.jar` + its 19 GLSL programs in `res/raw/` (resource shim `src/androidx/media3/effect/R.java`) |
 | `org.jetbrains.kotlin:kotlin-stdlib` | `2.2.10` | **Apache-2.0** | the Kotlin runtime the Cronet DataSource AAR was compiled against (its declared dependency; its bytecode has Kotlin call sites) | classes only, **no `.so`** |
 
 `K_NET_ENGINE` (`Auto` / `Classic`) therefore controls something real: *Auto*
@@ -156,15 +158,35 @@ excluded from resolution: `libs/` is the provider of record for media3, and the
 GMS provider owns the Cronet API at runtime — so the APK carries exactly one
 copy of every class.
 
+## v3.5.0.a — the GPL-3.0 direct adaptations (the letter patch's player layer)
+
+The repository is **GPL-3.0-only** from `v3.4.6.m` onward, so GPL-3.0
+reference code is legally adapted **with full attribution**. The v3.5.0.a
+cinema player layer adapts the following GPL-3.0 works (studied from the
+read-only clones at `/tmp/research/`; every adaptation is documented in
+`docs/reports/MORPHE_AND_PLAYER_DEEP_RESEARCH_v3_5_0_a.md`):
+
+| Adapted work (GPL-3.0) | What was adapted | Where it lives |
+| --- | --- | --- |
+| **MorpheApp/morphe-patches** (`extensions/youtube/.../holdgesture/`, PRs #5099/#5134/#5137) | the `HoldGesture` state machine (PRECISE/THROTTLE/COASTING speed scrub, the pull-to-lock lane, the launcher outcome), the `RadialLayout` fan geometry + angle-hysteresis selection, and the Video-Effects preset targets (incl. the Machado/Oliveira/Fernandes 2009 colorblind matrices) | `src/lk/techworld/anantplay/sicast/HoldGesture.java`, `CinemaRadialMenu.java`, `CinemaVideoEffects.java` |
+| **TeamNewPipe/NewPipeExtractor** | the whole extractor, verbatim (vendored JAR) | `libs/NewPipeExtractor-v0.27.1.jar` (+ its runtime set), reached by `ExtractorRouter.java` |
+| **anilbeesetti/nextplayer** (GPL-3.0) | gesture-pill feedback vocabulary + the foreground-audio-service pattern (clean-room, no code copied) | `CinemaHud.java`, `PlayActivity.java` |
+| **FongMi/TV** (GPL-3.0) | the WebView pause/freeze choreography (clean-room, shipped in v3.5.0 already) | `WebBrowserView.java` |
+
+The MorpheApp attribution requirement is met by this section, the source-file
+headers, and the About & Licenses page's notice list.
+
 | Scope | License |
 | --- | --- |
 | This project's own code (`v3.4.6.m` onward) | **GPL-3.0-only** |
 | Historical releases `<= v3.4.6.l` | MIT (unchanged release history) |
 | Vendored Mornye UI | **LGPL-3.0-only** |
-| Media3 / Guava (`libs/`) | Apache-2.0 |
+| Media3 / Guava / media3-effect (`libs/`) | Apache-2.0 |
 | Play services Cronet provider + media3 Cronet DataSource | Apache-2.0 |
 | Jellyfin media3 FFmpeg audio decoder (v3.5.0) | GPL-3.0 |
-| Kotlin standard library (v3.5.0, `kotlin-stdlib` 2.2.10) | Apache-2.0 |
+| NewPipeExtractor + its runtime set (v3.5.0.a) | GPL-3.0 |
+| MorpheApp hold-gesture / radial / video-effects adaptations (v3.5.0.a) | GPL-3.0 (adapted, attributed above) |
+| Kotlin standard library (`kotlin-stdlib` 2.2.10) | Apache-2.0 |
 | `liquid_glass_easy` | MIT |
 | `flutter_riverpod`, `flutter_svg`, `cupertino_icons` | MIT |
 | Noto Sans Sinhala / Inter / Google Sans Flex | SIL OFL 1.1 |

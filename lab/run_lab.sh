@@ -93,6 +93,7 @@ javac -encoding UTF-8 -nowarn -cp lab/out/classes -d lab/out/classes \
   src/lk/techworld/anantplay/sicast/OnboardingStage.java \
   src/lk/techworld/anantplay/sicast/ThermalGuard.java \
   src/lk/techworld/anantplay/sicast/NetProfiles.java \
+  src/lk/techworld/anantplay/sicast/HoldGesture.java \
   lab/ReceiverLab.java
 
 echo "── run the cast-protocol lab (GATING)"
@@ -147,6 +148,17 @@ fi
 if ! python3 lab/verify_test_literals.py >> lab/out/lab.txt 2>&1; then
   cat lab/out/lab.txt
   echo "LAB FAILED: Dart assertion literals do not match the sources" >&2
+  exit 1
+fi
+
+# v3.5.0.a — THE WORKFLOW SYNTAX GATE (ninth gating auditor):
+# yaml.safe_load BOTH workflows + per-line `dash -n` on every POSIX emulator
+# `script:` line (each line must stand alone) + whole-block `bash -n` on every
+# multi-line `run:` block. A workflow that does not parse, or any single
+# script line that fails sh syntax, fails CI.
+if ! python3 lab/verify_workflow_syntax.py >> lab/out/lab.txt 2>&1; then
+  cat lab/out/lab.txt
+  echo "LAB FAILED: workflow yaml/dash/bash syntax gate" >&2
   exit 1
 fi
 

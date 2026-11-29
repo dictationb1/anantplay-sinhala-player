@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v3.5.0.a - TRAP #1 hardening (defense-in-depth). The 19 Media3 1.11.1
+  effect pipeline shaders in res/raw/*.glsl are resolved at RUNTIME via
+  androidx.media3.effect.R.getIdentifier() (the vendored src/androidx/media3/
+  effect/R.java shim), never via a compile-time constant - a resource
+  shrinker cannot see those references and would strip every .glsl, killing
+  the whole Video Effects pipeline. minifyEnabled/shrinkResources are both
+  false in BOTH build paths today (build.sh d8 lane and the AGP host), so
+  this file is currently inert - but it makes the guardrail structural:
+  if shrinking is EVER enabled, every raw resource (and thus all 19 shaders
+  + this keep rule itself) survives. tools:keep supports wildcards at the
+  resource level: @raw/* keeps every entry under res/raw/.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/*"
+    tools:shrinkMode="safe" />

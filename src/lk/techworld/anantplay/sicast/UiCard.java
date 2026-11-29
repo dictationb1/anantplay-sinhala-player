@@ -79,4 +79,35 @@ final class UiCard {
     static int dp(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }
+
+    static float sp(Context c, float v) {
+        return v * c.getResources().getDisplayMetrics().scaledDensity;
+    }
+
+    /**
+     * v3.5.0.a — the haptic detents of the speed ruler / radial wheel / lock
+     * zone. kind: 0 = CLOCK_TICK (one ruler stop), 1 = the soft radial item
+     * tick, 2 = LONG_PRESS (the lock ARMED). Never throws, never needs the
+     * VIBRATE permission (view haptics ride the input pipeline).
+     */
+    static void haptic(Context c, int kind) {
+        try {
+            View host = new View(c);   // a bare view is enough to perform feedback
+            int constant = kind == 2
+                    ? android.view.HapticFeedbackConstants.LONG_PRESS
+                    : android.view.HapticFeedbackConstants.CLOCK_TICK;
+            host.performHapticFeedback(constant);
+        } catch (Throwable ignored) { }
+    }
+
+    /** v3.5.0.a — haptics against a REAL view when the host has one (cheaper). */
+    static void haptic(View v, int kind) {
+        try {
+            if (v == null) { return; }
+            int constant = kind == 2
+                    ? android.view.HapticFeedbackConstants.LONG_PRESS
+                    : android.view.HapticFeedbackConstants.CLOCK_TICK;
+            v.performHapticFeedback(constant);
+        } catch (Throwable ignored) { }
+    }
 }

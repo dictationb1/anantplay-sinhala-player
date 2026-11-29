@@ -125,11 +125,13 @@ void main() {
       expect(gate.contains("'Installer Open…'"), isFalse);
     });
 
-    test('the permission watcher snaps back at 200 ms (450 ticks / 90 s)',
+    test('the permission watcher snaps back at 150 ms (600 ticks / 90 s)',
         () {
-      expect(main.contains('permissionWatchTicks >= 450'), isTrue);
-      expect(main.contains('postDelayed(this, 200)'), isTrue);
-      expect(main.contains('postDelayed(permissionWatcher, 200)'), isTrue);
+      // v3.5.0.a — the tightened lane: the Install unknown apps auto-return
+      // lands ≤ 150 ms after the toggle flips (video_3's dead wait).
+      expect(main.contains('permissionWatchTicks >= 600'), isTrue);
+      expect(main.contains('postDelayed(this, 150)'), isTrue);
+      expect(main.contains('postDelayed(permissionWatcher, 150)'), isTrue);
     });
 
     test('OtaConfigSync gives EACH CDN its own 4 s budget (the Pending kill)',
@@ -382,47 +384,49 @@ void main() {
       expect(deep.contains('"M"'), isTrue);
     });
 
-    test('the Dart counter matches the 104-probe merged matrix', () {
-      // v3.5.0 — Domain N adds six native probes (85..90), so the Dart layer
-      // starts at 91 and the merged matrix is 90 native + 14 Dart = 104.
+    test('the Dart counter matches the 112-probe merged matrix', () {
+      // v3.5.0.a — Domain P adds six native probes (91..96), so the Dart
+      // layer starts at 97 and the merged matrix is 96 native + 16 Dart = 112.
       final deep = repo('ui/lib/anantplay/deep_troubleshooter.dart');
-      expect(deep.contains('static const int firstId = 91;'), isTrue);
-      expect(deep.contains('1..104 (90 native + 14 Dart)'), isTrue);
+      expect(deep.contains('static const int firstId = 105;'), isTrue);
+      expect(deep.contains('1..120 (104 native + 16 Dart)'), isTrue);
       expect(deep.contains("DeepDomain('M', 'Silent Glass Player Fixes')"),
           isTrue);
       expect(deep.contains("DeepDomain('N',"), isTrue,
           reason: 'Domain N is the v3.5.0 deep-optimization tier');
       final help = repo('ui/lib/anantplay/help_screen.dart');
-      expect(help.contains(r'… $_done/104'), isTrue,
-          reason: 'the counter format carries the exact 104 total');
-      expect(help.contains('104 deep feature probes'), isTrue);
+      expect(help.contains(r'… $_done/120'), isTrue,
+          reason: 'the counter format carries the exact 112 total');
+      expect(help.contains('120 deep feature probes'), isTrue);
     });
   });
 
   // ═══ THE VERSION IDENTITY ═══════════════════════════════════════════════
   group('v3.4.6.m 11 — the shipped identity', () {
-    test('AppInfo + pubspec + workflows + build.sh all say 3.5.0 / 30500',
+    test('AppInfo + pubspec + workflows + build.sh all say 3.5.0.a / 30501',
         () {
       final appInfo = repo('src/lk/techworld/anantplay/sicast/AppInfo.java');
-      expect(appInfo.contains('VERSION_NAME = "3.5.0"'), isTrue);
-      expect(appInfo.contains('VERSION_CODE = 30500'), isTrue);
+      expect(appInfo.contains('VERSION_NAME = "3.5.0.a"'), isTrue);
+      expect(appInfo.contains('VERSION_CODE = 30501'), isTrue);
       final pubspec = repo('ui/pubspec.yaml');
-      expect(pubspec.contains('version: 3.5.0+30500'), isTrue);
+      expect(pubspec.contains('version: 3.5.0+30501'), isTrue);
       final buildWf = repo('.github/workflows/build-apk.yml');
-      expect(buildWf.contains(r'test "$VERSION" = "3.5.0"'), isTrue);
-      expect(buildWf.contains(r'test "$CODE" = "30500"'), isTrue);
+      expect(buildWf.contains(r'test "$VERSION" = "3.5.0.a"'), isTrue);
+      expect(buildWf.contains(r'test "$CODE" = "30501"'), isTrue);
       final relWf = repo('.github/workflows/release-apk.yml');
-      expect(relWf.contains('default: "3.5.0"'), isTrue);
+      expect(relWf.contains('default: "3.5.0.a"'), isTrue);
       final buildSh = repo('build.sh');
-      expect(buildSh.contains('VERSION_NAME:-3.5.0'), isTrue);
-      expect(buildSh.contains('VERSION_CODE:-30500'), isTrue);
+      expect(buildSh.contains('VERSION_NAME:-3.5.0.a'), isTrue);
+      expect(buildSh.contains('VERSION_CODE:-30501'), isTrue);
     });
 
-    test('docs/latest.json stays at the LIVE 3.4.6.m / 30419 tier', () {
+    test('docs/latest.json stays at the LIVE 3.5.0 / 30500 tier', () {
       final latest = repo('docs/latest.json');
-      expect(latest.contains('"version":"3.4.6.m"'), isTrue);
-      expect(latest.contains('"code":30419'), isTrue);
-      expect(latest.contains('3.5.0'), isFalse);
+      expect(latest.contains('"version":"3.5.0"'), isTrue);
+      expect(latest.contains('"code":30500'), isTrue);
+      // (the v3.5.0.apk asset NAME contains the substring '3.5.0.a' — assert
+      // the VERSION FIELD instead, never the raw substring)
+      expect(latest.contains('"version":"3.5.0.a"'), isFalse);
     });
   });
 

@@ -644,6 +644,25 @@ class ShellRootState extends State<ShellRoot> {
   /// The URL the Browser tab should open first (an openWebTab handoff).
   String? _pendingWebUrl;
 
+  /// v3.5.0.a FIX (TRAP #1c) — THE SHELL-SIDE FULL-SCREEN MIRROR.
+  /// K_BROWSER_FULLSCREEN is honoured by the native view (immersive system
+  /// bars) but the Flutter shell also has to fold ITS OWN chrome: the floating
+  /// Mornye / Material bottom navigation and the tab-body bottom padding. The
+  /// BrowserScreen publishes the live state through this one callback (wired to
+  /// `ShellRootState.of(context).setBrowserFullscreen`), so a toggle — from the
+  /// browser bar OR from Settings → Browser & Privacy — hides the bar at once
+  /// and the translucent exit pill is the only chrome left.
+  bool _browserFs = false;
+
+  /// The Browser tab reports full-screen changes here (idempotent).
+  void setBrowserFullscreen(bool on) {
+    if (!mounted || _browserFs == on) return;
+    setState(() => _browserFs = on);
+  }
+
+  /// True while the Browser tab owns the screen in true full-screen.
+  bool get browserFullscreenActive => _browserFs && _tab == 1;
+
   /// v3.4.6.d — THE MANDATORY FORCE-UPDATE LOCK: true the moment a strictly
   /// newer release is known (gate:available). While true the ENTIRE viewport
   /// is ForceUpdateScreen — no tabs, no onboarding, no player, no Back.
@@ -737,10 +756,20 @@ class ShellRootState extends State<ShellRoot> {
       // (b) A cold start resumes on the native route's EXACT persisted stage;
       // a wizard that is ALREADY mounted (a warm rebuild / a resume) is left
       // completely alone — its own _page is authoritative and already mirrored.
+      //
+      // v3.5.0.a — THE LAST SLIDE-1 KILL (the live root cause behind video_2
+      // 04:06/05:06 + video_3 00:46): a warm RELAUNCH of a killed process
+      // (a plain Intent, no shellRouteType) delivers the platform's DEFAULT
+      // route '/', which parses to stage 0 — and this bootstrap then WROTE 0
+      // over the user's persisted stage 3/4/5 (the exact reset the mission
+      // pinned). THE LAW NOW: the route seed may only ever move the stage
+      // FORWARD (a genuinely persisted 0 stays 0 on a first run; a '/'
+      // relaunch can never drag a mid-wizard user back to Slide 1).
       if (!_onboardingMounted) {
         _onboardingMounted = true;
         final int stage = _parseOnboardingStage(_initialRoute);
-        if (stage != state.settings.onboardingStage) {
+        final int persisted = state.settings.onboardingStage;
+        if (stage > persisted) {
           state.scope.setOnboardingStage(stage);
         }
       }
@@ -751,6 +780,13 @@ class ShellRootState extends State<ShellRoot> {
   /// seeded) the wizard stage. Guards the post-frame bootstrap above so a
   /// rebuild can never rewrite a live slide.
   bool _onboardingMounted = false;
+
+  /// v3.5.0.a — the STABLE wizard key: the shell can rebuild any number of
+  /// times (permission auto-returns, coach finishes, hydration republishes)
+  /// — the wizard element (its PageController + _page state) survives them
+  /// all. This is the structural half of the Slide-1 reset kill.
+  final GlobalKey<OnboardingScreenState> _onboardingKey =
+      GlobalKey<OnboardingScreenState>(debugLabel: 'onboarding');
 
   @override
   void dispose() {
@@ -770,6 +806,15 @@ class ShellRootState extends State<ShellRoot> {
       _pendingWebUrl = url.isEmpty ? null : url;
       _tab = 1;
     });
+    // v3.5.0.a FIX (TRAP #1b) — SETTINGS → BROWSER & PRIVACY → "Manage Website
+    // & Google Sign-In" must open accounts.google.com in a NORMAL PERSISTENT
+    // tab of the LIVE lane. The old flow only switched the Flutter tab and
+    // relied on the native view having created a Java tab (in headless mode
+    // there is no Java tab UI at all); the native handoff now creates the real
+    // normal tab, restores the process-global cookie lane, and loads the page.
+    if (url.startsWith('https://accounts.google.com')) {
+      AnantPlay.instance.openGoogleSignIn();
+    }
   }
 
   /// THE one player entry point: Test Player, Play URL, Continue Watching,
@@ -836,7 +881,16 @@ class ShellRootState extends State<ShellRoot> {
       return const _HydrationBackdrop();
     }
     if (!state.settings.onboardingCurrent) {
-      return const OnboardingScreen();
+      // v3.5.0.a — THE SLIDE-1 RESET FORENSIC FIX (the mount half): a STABLE
+      // GlobalKey keeps ONE OnboardingScreen ELEMENT alive across shell
+      // rebuilds (a returning permission watcher / coach relaunch re-attaches
+      // the SAME state — `_page` and the PageController never restart at 0),
+      // and the persisted stage is forwarded EXPLICITLY so a fresh mount can
+      // never seed Slide 0 while the store says 3/4/5.
+      return OnboardingScreen(
+        key: _onboardingKey,
+        initialStage: state.settings.onboardingStage.clamp(0, 5),
+      );
     }
     final scheme = Theme.of(context).colorScheme;
     // v3.4.6.i — the Bottom bar / Tab labels settings are APPLIED to the live
@@ -850,6 +904,9 @@ class ShellRootState extends State<ShellRoot> {
         state.settings.b(SettingsMirror.kBottomBarLabels, true);
     final mediaBottom = MediaQuery.paddingOf(context).bottom;
     final bottomInset = mediaBottom + 12;
+    // v3.5.0.a FIX (TRAP #1c) — while the Browser tab is in true full-screen
+    // the floating bottom navigation folds away and the page clears 0 dp.
+    final bool browserFs = _browserFs && _tab == 1;
 
     // The player session routes ABOVE the whole tab shell (immersive).
     if (_activePlay != null) {
@@ -878,7 +935,11 @@ class ShellRootState extends State<ShellRoot> {
       RepaintBoundary(
           child: TickerMode(
               enabled: _tab == 1,
-              child: BrowserScreen(initialUrl: _pendingWebUrl))),
+              child: BrowserScreen(
+                  initialUrl: _pendingWebUrl,
+                  // v3.5.0.a FIX (TRAP #1c) — the shell folds its own nav bar
+                  // the instant the browser enters true full-screen.
+                  onFullscreenChanged: setBrowserFullscreen))),
       RepaintBoundary(
           child: TickerMode(
               enabled: _tab == 2, child: const SettingsScreen())),
@@ -887,8 +948,9 @@ class ShellRootState extends State<ShellRoot> {
     ];
     // The docked bar hugs the navigation-bar inset edge-to-edge; the floating
     // capsule rides 12dp above it. The page clears the taller of the two.
-    final pageBottom =
-        barDocked ? mediaBottom + 76 : bottomInset + 58;
+    final pageBottom = browserFs
+        ? 0.0
+        : (barDocked ? mediaBottom + 76 : bottomInset + 58);
     // v3.4.6.l — THE TRUE APP-STYLE SPLIT (video_2 02:05–02:30): 'material'
     // renders the AUTHENTIC Material 3 Expressive chrome — a REAL M3
     // NavigationBar (tonal pill indicator, surfaceContainer tonal bar,
@@ -900,12 +962,20 @@ class ShellRootState extends State<ShellRoot> {
     final bool materialBar =
         state.settings.s(SettingsMirror.kAppStyle, 'mornye') == 'material';
     if (materialBar) {
+      final Widget materialBody = Padding(
+        padding: EdgeInsets.only(bottom: browserFs ? 0 : mediaBottom + 84),
+        child: IndexedStack(index: _tab, children: pages),
+      );
+      // v3.5.0.a FIX (TRAP #1c) — TRUE FULL-SCREEN: the authentic M3
+      // NavigationBar leaves the Scaffold's bottom slot entirely (never a
+      // zero-height trick, never an overlay) while the Browser tab owns the
+      // display, so the page really fills the viewport.
+      if (browserFs) {
+        return Scaffold(backgroundColor: scheme.surface, body: materialBody);
+      }
       return Scaffold(
         backgroundColor: scheme.surface,
-        body: Padding(
-          padding: EdgeInsets.only(bottom: mediaBottom + 84),
-          child: IndexedStack(index: _tab, children: pages),
-        ),
+        body: materialBody,
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab,
           onDestinationSelected: selectTab,
@@ -942,7 +1012,7 @@ class ShellRootState extends State<ShellRoot> {
           // its Listener (MornyeGlassPress stays OUT of the gesture arena —
           // verified in mornye_glass_press.dart: it uses raw Listener
           // callbacks, so a child InkWell/GestureDetector always wins).
-          if (barDocked)
+          if (barDocked && !browserFs)
             Positioned(
               left: 0,
               right: 0,
@@ -969,7 +1039,7 @@ class ShellRootState extends State<ShellRoot> {
                 ),
               ),
             ),
-          if (!barDocked)
+          if (!barDocked && !browserFs)
             Positioned(
               left: 16,
               right: 16,

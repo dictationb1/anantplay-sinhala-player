@@ -359,28 +359,28 @@ void main() {
   });
 
   group('v3.4.6.i — version identity', () {
-    test('pubspec is 3.5.0+30500 (pure integer build)', () {
+    test('pubspec is 3.5.0+30501 (pure integer build)', () {
       final pubspec = repo('pubspec.yaml');
       expect(
-          RegExp(r'^version: 3\.5\.0\+30500$', multiLine: true)
+          RegExp(r'^version: 3\.5\.0\+30501$', multiLine: true)
               .hasMatch(pubspec),
           isTrue);
     });
 
-    test('AppInfo declares 3.5.0 / 30500', () {
+    test('AppInfo declares 3.5.0.a / 30501', () {
       final appInfo =
           repo('../src/lk/techworld/anantplay/sicast/AppInfo.java');
-      expect(appInfo.contains('"3.5.0"'), isTrue);
-      expect(appInfo.contains('30500'), isTrue);
+      expect(appInfo.contains('"3.5.0.a"'), isTrue);
+      expect(appInfo.contains('30501'), isTrue);
     });
 
-    test('docs/latest.json stays at the LIVE 3.4.6.m / 30419 tier', () {
+    test('docs/latest.json stays at the LIVE 3.5.0 / 30500 tier', () {
       final latest = repo('../docs/latest.json');
-      // v3.5.0 — the LIVE tier is 3.4.6.m / 30419 (this branch NEVER
-      // touches latest.json; the release workflow rewrites it to 3.5.0 /
-      // 30500 only when v3.5.0 ships).
-      expect(latest.contains('"version":"3.4.6.m"'), isTrue);
-      expect(latest.contains('"code":30419'), isTrue);
+      // v3.5.0.a — the LIVE tier is 3.5.0 / 30500 (this letter-patch branch
+      // NEVER touches latest.json; the release workflow rewrites it to
+      // 3.5.0.a / 30501 only when the patch ships).
+      expect(latest.contains('"version":"3.5.0"'), isTrue);
+      expect(latest.contains('"code":30500'), isTrue);
     });
 
     test('the bridge exposes the raw getString/getInt lanes', () {

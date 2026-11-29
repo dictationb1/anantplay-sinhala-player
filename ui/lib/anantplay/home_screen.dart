@@ -923,16 +923,18 @@ class _ContinueWatching extends StatelessWidget {
             ),
             TextButton(
               // v3.4.6.c — Clear all (each row also has its own delete).
-              // v3.5.0 — THE OPTIMISTIC CLEAR (17:11–17:32, 21:53 field
-              // audit): the shell's history snapshot flips to EMPTY THIS
-              // frame (the user sees the section vanish immediately), then
-              // the native removals + one refresh reconcile underneath — a
-              // cleared row can never reappear after a navigation.
+              // v3.5.0 — THE OPTIMISTIC CLEAR: the shell's history snapshot
+              // flips to EMPTY THIS frame.
+              // v3.5.0.a — THE REAL PERSISTENCE KILL (video_3 06:13–06:46):
+              // the old loop called removeHistory(key) per row — and until the
+              // key round-trip fix those were all removeHistory('') no-ops, so
+              // the native store NEVER cleared and refresh() resurrected every
+              // row. Clear all now rides the DEDICATED native 'clear' channel
+              // (WatchHistory.save(prefs, []) — the exact Storage & Cache lane)
+              // plus per-row removals for belt-and-braces ordering.
               onPressed: () {
                 AppState.of(context).scope.clearHistoryOptimistic();
-                for (final it in List<HistoryItem>.from(history)) {
-                  AnantPlay.instance.removeHistory(it.key);
-                }
+                AnantPlay.instance.clearHistory();
                 AppState.of(context).scope.refresh();
               },
               child: const Text('Clear all'),

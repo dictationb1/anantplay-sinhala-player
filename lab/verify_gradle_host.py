@@ -125,13 +125,18 @@ check("the Maven copies of the libraries libs/ provides are excluded globally",
            ("androidx.concurrent", "concurrent-futures"))))
 check("every shipped jar is still referenced in place (nothing deleted or moved)",
       sorted(os.path.basename(j) for j in glob.glob(path("libs/*.jar"))) == [
+          "NewPipeExtractor-v0.27.1.jar",
           "annotation-experimental-1.3.1.jar", "concurrent-futures-1.2.0.jar",
           "failureaccess-1.0.2.jar", "guava-33.3.1-android.jar",
-          "media3-common-1.11.1.jar", "media3-container-1.11.1.jar",
-          "media3-database-1.11.1.jar", "media3-datasource-1.11.1.jar",
-          "media3-decoder-1.11.1.jar", "media3-exoplayer-1.11.1.jar",
+          "jsoup-1.24.1.jar", "jsr305-3.0.2.jar",
+          "kotlin-stdlib-2.2.10.jar", "media3-common-1.11.1.jar",
+          "media3-container-1.11.1.jar", "media3-database-1.11.1.jar",
+          "media3-datasource-1.11.1.jar", "media3-decoder-1.11.1.jar",
+          "media3-effect-1.11.1.jar", "media3-exoplayer-1.11.1.jar",
           "media3-exoplayer-dash-1.11.1.jar", "media3-exoplayer-hls-1.11.1.jar",
-          "media3-extractor-1.11.1.jar"])
+          "media3-extractor-1.11.1.jar", "nanojson-e9d656d.jar",
+          "protobuf-javalite-4.36.2.jar", "rhino-1.8.1.jar",
+          "rhino-engine-1.8.1.jar"])
 check("the host compiles at Java 17 (Flutter 3.50.1's floor)",
       "VERSION_17" in host and "VERSION_1_8" not in host)
 check("minSdk 26 / targetSdk 36 / compileSdk 36 are pinned",
@@ -173,11 +178,13 @@ version_pins = {
 }
 for name, text in version_pins.items():
     # v3.4.6.m — the pinned release identity.
-    check("%s carries 3.5.0 + 30500" % name, "3.5.0" in text and "30500" in text)
-    # v3.4.6.m — the LIVE updater tier on this branch stays pinned at .l / 30418
-    # (docs/latest.json is rewritten to .m only by the release workflow on ship).
-    check("%s carries the PREVIOUS 3.4.6.m + 30419 identity (the live update tier)" % name,
-          "3.4.6.m" in text and "30419" in text)
+    check("%s carries 3.5.0.a + 30501" % name, "3.5.0.a" in text and "30501" in text)
+    # v3.5.0.a — the LIVE updater tier on this branch stays pinned at 3.5.0 /
+    # 30500 (docs/latest.json is rewritten to 3.5.0.a only by the release
+    # workflow on ship).
+    check("%s carries the PREVIOUS 3.5.0 + 30500 identity (the live update tier)" % name,
+          "previous release identity (3.5.0 / 30500)" in text
+          or ("PREV_VERSION_CODE:-30500" in text))
 check("the manifest no longer carries the AGP-9-obsolete package attribute",
       'package="lk.techworld' not in manifest)
 # v3.4.6 — AGP 9 rejects <uses-sdk>; the SDK levels are owned by the Gradle host
@@ -233,14 +240,14 @@ check("the flutter extension points at the module (ui/, lib/main.dart)",
 # workflow: this branch keeps it pinned at the LIVE 3.4.6.l / 30418 tier and
 # never bumps it to the unreleased .m (the workflow rewrites it on ship).
 latest = read("docs/latest.json")
-check("docs/latest.json stays at the LIVE 3.4.6.m / 30419 tier (never bumped on this branch)",
-      '"version":"3.4.6.m"' in latest and '"code":30419' in latest
-      and "3.5.0" not in latest)
+check("docs/latest.json stays at the LIVE 3.5.0 / 30500 tier (never bumped on this branch)",
+      '"version":"3.5.0"' in latest and '"code":30500' in latest
+      and '"version":"3.5.0.a"' not in latest)
 
 # ── G5: the Flutter module contract ──────────────────────────────────────────
 pubspec = read("ui/pubspec.yaml")
 check("pubspec carries the 3.5.0 / 30500 identity in a pub-semver-VALID, Gradle-integer build number",
-      re.search(r"^version: 3\.5\.0\+30500$", pubspec, re.M) is not None
+      re.search(r"^version: 3\.5\.0\+30501$", pubspec, re.M) is not None
       and "3.5.0" in pubspec
       and re.search(r"^version: .*\.\w+$", pubspec, re.M) is None)
 check("pubspec declares the add-to-app module block", re.search(r"^  module:", pubspec, re.M) is not None)

@@ -163,14 +163,14 @@ check("release workflow rejects an APK above 100 MiB",
 # v3.4.6.d — the workflow resolves the identity from the Gradle host (AGP 9 owns
 # it) AND from AppInfo, then asserts both against the pinned release identity.
 # v3.4.6.m — the pinned release is 3.4.6.m / 30419.
-check("build workflow validates version 3.5.0 / 30500",
-      'test "$VERSION" = "3.5.0"' in build_workflow
-      and 'test "$CODE" = "30500"' in build_workflow
+check("build workflow validates version 3.5.0.a / 30501",
+      'test "$VERSION" = "3.5.0.a"' in build_workflow
+      and 'test "$CODE" = "30501"' in build_workflow
       and 'test "$GRADLE_VERSION" = "$VERSION"' in build_workflow
       and 'test "$APPINFO_CODE" = "$CODE"' in build_workflow)
-check("release workflow defaults to version 3.5.0",
-      "default: '3.5.0'" in release_workflow
-      or 'default: "3.5.0"' in release_workflow)
+check("release workflow defaults to version 3.5.0.a",
+      "default: '3.5.0.a'" in release_workflow
+      or 'default: "3.5.0.a"' in release_workflow)
 
 # Adaptive launcher icon remains a valid layered vector resource.
 try:

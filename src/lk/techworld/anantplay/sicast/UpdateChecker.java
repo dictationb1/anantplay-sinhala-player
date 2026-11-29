@@ -91,6 +91,12 @@ public final class UpdateChecker {
      *  major/minor lane → the full-screen non-dismissible ForceUpdateScreen. */
     static boolean isLetterPatch(String candidate, String current) {
         if (candidate == null || current == null) return false;
+        // v3.5.0.a Phase-2 polish: a self-equal pair is NEVER a patch lane.
+        // isLetterPatch("3.5.0.a", "3.5.0.a") previously returned true (benign,
+        // because every runtime caller isNewer-gates first) — closed here so
+        // the predicate is exact: a letter-patch upgrade is strictly
+        // candidate != current on the SAME base with a letter involved.
+        if (candidate.equals(current)) return false;
         int[] a = parse(candidate);
         int[] b = parse(current);
         boolean sameBase = a[0] == b[0] && a[1] == b[1] && a[2] == b[2];

@@ -345,16 +345,30 @@ class HistoryItem {
   factory HistoryItem.fromMap(Map<dynamic, dynamic> map) {
     final pos = (map['pos'] as num?)?.toDouble() ?? 0;
     final dur = (map['dur'] as num?)?.toDouble() ?? 0;
+    final url = (map['url'] as String?) ?? '';
+    final title = (map['title'] as String?) ?? '';
+    // v3.5.0.a — THE DEAD-BUTTON KILL (video_3 06:13–06:46): the key now
+    // ships from Java (WatchHistory.toJson emits it), and the fallback
+    // computes the SAME rule Java's Item.key() uses (trimmed url, else
+    // 't:' + lowercased title) so a remove(key) ALWAYS matches the row.
+    final shippedKey = map['key'] as String?;
+    final key = (shippedKey != null && shippedKey.isNotEmpty)
+        ? shippedKey
+        : (url.trim().isNotEmpty
+            ? url.trim()
+            : 't:${title.trim().toLowerCase()}');
     return HistoryItem(
-      title: (map['title'] as String?) ?? '',
-      url: (map['url'] as String?) ?? '',
+      title: title,
+      url: url,
       source: (map['source'] as String?) ?? '',
       pos: pos,
       dur: dur,
       at: (map['at'] as num?)?.toDouble() ?? 0,
       percent: dur <= 0 ? 0 : ((pos / dur) * 100).round().clamp(0, 100),
-      key: (map['key'] as String?) ?? '',
-      ephemeralRelay: map['ephemeralRelay'] == true,
+      key: key,
+      // v3.5.0.a — Java emits "relay" (the legacy key the store owns); accept
+      // both spellings so the Session-expired state survives the round-trip.
+      ephemeralRelay: map['ephemeralRelay'] == true || map['relay'] == true,
     );
   }
 
@@ -804,6 +818,13 @@ class AnantPlay {
   Future<void> openAppDetails() => _cast.invokeMethod('openAppDetails');
   Future<bool> officialInstalled() async => await _cast.invokeMethod('officialInstalled');
   Future<void> openOfficialApp() => _cast.invokeMethod('openOfficial');
+
+  /// v3.5.0.a — 1-tap "Disable Official AnantPlay PiP Overlay" helper
+  /// (Settings → Cast & Network): opens official AnantPlay's
+  /// (me.champdev.weblock) Android App Info screen so its floating red
+  /// Cast PiP box can be turned off in two taps (video_3 03:26).
+  Future<void> openOfficialAppInfo() =>
+      _cast.invokeMethod('openOfficialAppInfo');
   Future<void> runTestPlayer() => _cast.invokeMethod('testPlayer');
 
   // ── v3.4.6.d — the REAL notifications grant + the overlay return-watch ─────
@@ -981,6 +1002,41 @@ class AnantPlay {
         if (headers != null && headers.isNotEmpty) 'headers': headers,
         if (title != null && title.isNotEmpty) 'title': title,
       });
+
+  // ── v3.5.0.a FIX (TRAP #1) — THE LIVE BROWSER TAB MODEL ──────────────────
+  //
+  // The native WebBrowserView runs with headless == true inside the Flutter
+  // shell, so its OWN [N] tab pill, tab-switcher sheet and full-screen pill are
+  // never built. The view now publishes its live model on the shell route pump
+  // (t = 'browserTabs') and exposes the control methods below; BrowserScreen
+  // renders the chrome the user actually taps.
+
+  /// The truth of the native light-tab model (one shared renderer for normal
+  /// tabs, a dedicated ephemeral renderer for ghost tabs).
+  Future<BrowserTabState> browserTabsState() async {
+    final raw = await _browser.invokeMethod<String>('tabsState');
+    return BrowserTabState.decode(raw);
+  }
+
+  Future<void> browserNewTab() => _browser.invokeMethod('newTab');
+  Future<void> browserNewGhostTab() => _browser.invokeMethod('newGhostTab');
+  Future<void> browserSwitchTab(int index) =>
+      _browser.invokeMethod('switchTab', {'index': index});
+  Future<void> browserCloseTab(int index) =>
+      _browser.invokeMethod('closeTab', {'index': index});
+  Future<void> browserCloseAllTabs() => _browser.invokeMethod('closeAllTabs');
+
+  /// K_BROWSER_FULLSCREEN — true full-screen: the native view hides both system
+  /// bars (immersive sticky) AND the Flutter shell folds its bottom bar + the
+  /// browser chrome, leaving the translucent edge exit pill.
+  Future<bool> setBrowserFullscreen(bool on) async =>
+      await _browser.invokeMethod<bool>('setBrowserFullscreen', {'on': on}) ??
+      on;
+
+  /// Settings → Browser & Privacy → "Manage Website & Google Sign-In": opens
+  /// accounts.google.com in a NORMAL persistent tab of the live browser lane.
+  Future<void> openGoogleSignIn() =>
+      _browser.invokeMethod('openGoogleSignIn');
 
   /// v3.4.6.c — the cast / DLNA / share / openWebTab route pump: the native
   /// layer pushes a route blob here; the shell (ShellRootState) picks it up
@@ -1274,5 +1330,81 @@ extension<T> on Stream<T> {
   Stream<T> startWith(Future<T> first) async* {
     yield await first;
     yield* this;
+  }
+}
+
+// ══ v3.5.0.a FIX (TRAP #1) — THE BROWSER TAB MODEL ═══════════════════════════
+
+/// One light tab: a URL + the ghost flag (a ghost tab owns a dedicated
+/// ephemeral renderer that is swept + destroyed on close).
+class BrowserTab {
+  const BrowserTab({required this.url, required this.ghost});
+
+  final String url;
+  final bool ghost;
+
+  String get label {
+    if (url.isEmpty) return ghost ? 'New ghost tab' : 'New tab';
+    try {
+      final u = Uri.parse(url);
+      final host = u.host.replaceFirst(RegExp('^www\\.'), '');
+      return host.isEmpty ? url : host;
+    } on FormatException {
+      return url;
+    }
+  }
+
+  static BrowserTab fromMap(Map<dynamic, dynamic> m) => BrowserTab(
+        url: (m['url'] as String?) ?? '',
+        ghost: m['ghost'] == true,
+      );
+}
+
+/// The complete native tab model as the shell sees it (active index, ghost
+/// lane ownership, full-screen state, and the ordered tab list).
+class BrowserTabState {
+  const BrowserTabState({
+    required this.tabs,
+    required this.active,
+    required this.ghost,
+    required this.fullscreen,
+  });
+
+  const BrowserTabState.empty()
+      : tabs = const <BrowserTab>[],
+        active = 0,
+        ghost = false,
+        fullscreen = false;
+
+  final List<BrowserTab> tabs;
+  final int active;
+  final bool ghost;
+  final bool fullscreen;
+
+  int get count => tabs.length;
+
+  /// Decode the native JSON snapshot; a malformed frame is an EMPTY model,
+  /// never an exception (a chrome push must never kill the tab).
+  static BrowserTabState decode(String? raw) {
+    if (raw == null || raw.isEmpty) return const BrowserTabState.empty();
+    try {
+      final m = jsonDecode(raw);
+      if (m is! Map) return const BrowserTabState.empty();
+      final list = <BrowserTab>[];
+      final rawTabs = m['tabs'];
+      if (rawTabs is List) {
+        for (final t in rawTabs) {
+          if (t is Map) list.add(BrowserTab.fromMap(t));
+        }
+      }
+      return BrowserTabState(
+        tabs: list,
+        active: ((m['active'] as num?)?.toInt() ?? 0).clamp(0, 1 << 20),
+        ghost: m['ghost'] == true,
+        fullscreen: m['fullscreen'] == true,
+      );
+    } on FormatException {
+      return const BrowserTabState.empty();
+    }
   }
 }

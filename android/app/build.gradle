@@ -70,7 +70,15 @@ def atlasTrees = ["ui/lib", "src", "AndroidManifest.xml",
                   "build.sh", "lab/verify_apk_launch_integrity.py",
                   "docs/ota/manifest.json",
                   "LICENSE", "android/app/build.gradle",
-                  "ui/assets/mornye/NOTICE"]
+                  "ui/assets/mornye/NOTICE",
+                  // v3.5.0.a — probe P6 reads the bundled adblock floor
+                  // on-device (the ≥1000-domain assertion), so the ruleset
+                  // rides the source atlas too.
+                  // v3.5.0.a Phase 3 — probe V1 reads res/raw/keep.xml
+                  // on-device (the tools:keep="@raw/*" guard that keeps all
+                  // 19 GLSL programs alive under any future shrinker).
+                  "assets/adblock_rules.txt",
+                  "res/raw/keep.xml"]
 def atlasOutDir = new File(project.layout.buildDirectory.get().asFile, "generated/sourceAtlas")
 def repoRootForAtlas = project.rootProject.projectDir.parentFile
 
@@ -119,11 +127,11 @@ android {
         applicationId = "lk.techworld.anantplay.sicast"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30500
-        versionName = "3.5.0"
-        // v3.5.0 — the previous release identity (3.4.6.m / 30419) is the
-        // LIVE updater tier until this build ships; build.sh enforces
-        // PREV_VERSION_CODE = 30419 so an in-place update can never downgrade.
+        versionCode = 30501
+        versionName = "3.5.0.a"
+        // v3.5.0.a — the previous release identity (3.5.0 / 30500) is the
+        // LIVE updater tier until this patch ships; build.sh enforces
+        // PREV_VERSION_CODE = 30500 so an in-place update can never downgrade.
         multiDexEnabled = true
 
         // v3.4.6 — the CI contract is ONE arm64 artifact below 50 MiB. The Flutter
@@ -235,6 +243,20 @@ android {
         // build with an older bytecode target) — see gradle_utils.dart.
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+        // v3.5.0.a TRAP #4 — coreLibraryDesugaring: DELIBERATELY NOT ENABLED,
+        // BY MEASUREMENT (not by omission). NewPipeExtractor v0.27.1's JDK
+        // references were byte-scanned against the real API-26 platform jar:
+        // java.time (13 refs) · java.util.Optional/stream — ALL native on API 26
+        // (Android 8.0), so `NoClassDefFoundError` on Android 8–16 is impossible
+        // WITHOUT desugaring; java.nio.file is not referenced at all (0 refs).
+        // The only non-platform entries (java.lang.Record, LambdaMetafactory,
+        // StringConcatFactory, javax.annotation.*) are exactly what d8 desugars
+        // automatically (verified by execution: the whole NewPipe jar dexes
+        // `--min-api 26` against android-26 with exit 0), and javax.annotation
+        // comes from libs/jsr305-3.0.2.jar. Enabling desugar_jdk_libs_nio would
+        // add ~1–2 MB of dead dex to the APK for zero benefit (the 100 MiB
+        // ceiling law says NO). Zero-trust evidence: scripts side-lab
+        // trap4_desugar_scan.py (byte scan) + the d8 execution proof.
     }
 
     buildFeatures {
@@ -269,6 +291,11 @@ configurations.configureEach {
     exclude group: "com.google.guava", module: "listenablefuture"
     exclude group: "androidx.annotation", module: "annotation-experimental"
     exclude group: "androidx.concurrent", module: "concurrent-futures"
+    // v3.5.0.a — kotlin-stdlib moves to the libs/ provider-of-record lane too:
+    // media3-effect's pipeline classes (vendored as libs/media3-effect-1.11.1.jar
+    // + its 19 GLSL programs in res/raw) link against it, and the Maven copy
+    // below would be a duplicate class at checkReleaseDuplicateClasses.
+    exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib"
     // v3.5.0 — THE MEDIA3 SINGLE-SOURCE RULE.
     //
     // media3-datasource-cronet 1.11.1 and media3-ffmpeg-decoder's POM both drag
@@ -290,6 +317,11 @@ configurations.configureEach {
     exclude group: "androidx.media3", module: "media3-container"
     exclude group: "androidx.media3", module: "media3-database"
     exclude group: "androidx.media3", module: "media3-ui"
+    // v3.5.0.a F-6 — belt-and-braces: media3-effect is vendored as
+    // libs/media3-effect-1.11.1.jar (nothing on the Maven graph drags it
+    // today, but an explicit exclusion keeps the zero-duplicate-class law
+    // structural rather than accidental).
+    exclude group: "androidx.media3", module: "media3-effect"
     // cronet-api is provided by the GMS Cronet provider at RUNTIME (the
     // Play-Services loader owns the real implementation); a compile-time
     // cronet-api AAR would ship a second copy of the API jars.
@@ -353,13 +385,28 @@ dependencies {
     // 1.8.0 transitive media3 AARs must never be dexed next to libs/*.jar —
     // the duplicate-class policy below keeps ONE copy of every media3 module.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.8.0+1")
-    // v3.5.0 — THE KOTLIN RUNTIME the Cronet DataSource AAR needs. Its POM
-    // declares kotlin-stdlib 2.2.10 (a classes-only jar, no .so, ~1.7 MB) and
-    // its bytecode has Kotlin runtime call sites; without the stdlib on the
-    // runtime classpath those frames throw NoClassDefFoundError the moment the
-    // player builds the factory. Pinned to the version the AAR was compiled
-    // against so the metadata never disagrees.
-    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.2.10"
+    // ═══════════════════════════════════════════════════════════════════════
+    // v3.5.0.a — THE VENDORED PROVIDER-OF-RECORD LANE (NO Maven dep needed):
+    //   · media3-effect 1.11.1          → libs/media3-effect-1.11.1.jar
+    //     (+ its 19 GLSL programs in res/raw/ + the androidx.media3.effect.R
+    //     resource shim in src/ — the real Video Effects pipeline for BOTH
+    //     build paths; do NOT add the Maven AAR: its classes would duplicate
+    //     the jar's and its R class would clash with the shim).
+    //   · kotlin-stdlib 2.2.10          → libs/kotlin-stdlib-2.2.10.jar
+    //     (media3-effect's Kotlin pipeline needs it; globally excluded from
+    //     Maven above so the jar is the one copy).
+    //   · NewPipeExtractor v0.27.1      → libs/NewPipeExtractor-v0.27.1.jar
+    //     (+ its exact JitPack runtime set: nanojson-e9d656d, jsoup-1.24.1,
+    //     jsr305-3.0.2, protobuf-javalite-4.36.2, rhino-1.8.1,
+    //     rhino-engine-1.8.1 — the upstream coordinates are
+    //     com.github.TeamNewPipe:NewPipeExtractor:v0.27.1 via JitPack,
+    //     vendored verbatim per the repo's provider-of-record law so the
+    //     plain aapt2/javac/d8 build.sh lane ships the same classes the
+    //     Gradle host does; GPL-3.0, attribution in THIRD_PARTY.md).
+    // ExtractorRouter + CinemaVideoEffects reach both sets directly; every
+    // integration degrades honestly when a piece is absent (availability
+    // gates + Diag lines — never a fake claim, never a crash).
+    // ═══════════════════════════════════════════════════════════════════════
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

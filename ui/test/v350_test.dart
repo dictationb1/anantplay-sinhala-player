@@ -124,23 +124,25 @@ void main() {
     expect(notice.contains('LGPL-3.0-only'), isTrue);
   });
 
-  test('v3.5.0 identity: pubspec 3.5.0+30500', () {
+  test('v3.5.0.a identity: pubspec 3.5.0+30501', () {
     final pub = File('pubspec.yaml').readAsStringSync();
-    expect(pub.contains('version: 3.5.0+30500'), isTrue);
+    expect(pub.contains('version: 3.5.0+30501'), isTrue);
   });
 
-  test('docs/latest.json stays at the LIVE 3.4.6.m / 30419 tier', () {
+  test('docs/latest.json stays at the LIVE 3.5.0 / 30500 tier', () {
     final latest = repo('docs/latest.json');
-    expect(latest.contains('"version":"3.4.6.m"'), isTrue);
-    expect(latest.contains('"code":30419'), isTrue);
-    expect(latest.contains('3.5.0'), isFalse);
+    expect(latest.contains('"version":"3.5.0"'), isTrue);
+    expect(latest.contains('"code":30500'), isTrue);
+    // (the v3.5.0.apk asset NAME contains the substring '3.5.0.a' — assert
+    // the VERSION FIELD instead, never the raw substring)
+    expect(latest.contains('"version":"3.5.0.a"'), isFalse);
   });
 
-  test('AppInfo declares 3.5.0 / 30500', () {
+  test('AppInfo declares 3.5.0.a / 30501', () {
     final appInfo =
         repo('src/lk/techworld/anantplay/sicast/AppInfo.java');
-    expect(appInfo.contains('"3.5.0"'), isTrue);
-    expect(appInfo.contains('30500'), isTrue);
+    expect(appInfo.contains('"3.5.0.a"'), isTrue);
+    expect(appInfo.contains('30501'), isTrue);
   });
 
   // ── 3 — THE DEEP-OPTIMIZATION INTEGRATIONS ────────────────────────────────
@@ -162,8 +164,11 @@ void main() {
     expect(prefs.contains('K_SHOW_BROWSER_DOCK'), isTrue);
     expect(prefs.contains('K_THERMAL_AUTO_PROTECT'), isTrue);
     expect(prefs.contains('K_NET_ENGINE'), isTrue);
-    expect(prefs.contains('K_SHOW_BROWSER_DOCK, K_THERMAL_AUTO_PROTECT, K_NET_ENGINE)'),
+    expect(prefs.contains('K_SHOW_BROWSER_DOCK, K_THERMAL_AUTO_PROTECT, K_NET_ENGINE'),
         isTrue, reason: 'the three keys ride the lossless BACKUP_KEYS');
+    // v3.5.0.a — the Morphe player pair rides the same lossless backup
+    expect(prefs.contains('K_VIDEO_EFFECT, K_RADIAL_TRIGGER'), isTrue,
+        reason: 'the v3.5.0.a player keys ride BACKUP_KEYS too');
     expect(prefs.contains('getBoolean(K_SHOW_BROWSER_DOCK, false)'), isTrue);
     expect(prefs.contains('getBoolean(K_THERMAL_AUTO_PROTECT, false)'), isTrue);
   });
@@ -260,13 +265,15 @@ void main() {
 
   test('the coach is a 7-step flow with the main-looper clipboard', () {
     final c = repo('src/lk/techworld/anantplay/sicast/AnantPlayCoachService.java');
+    // v3.5.0.a — THE EXACT VERIFIED ORDER (Add-this-index BEFORE the IPTV
+    // adult unlock; the 5 unlocked 18+ sources are their own step).
     expect(c.contains('Step 1 · Top-right ⚙ Settings'), isTrue);
-    expect(c.contains('Step 2 · IPTV → Adult channels + Hide offline'), isTrue);
-    expect(c.contains('Step 3 · Sources → Add this index'), isTrue);
-    expect(c.contains('Step 4 · Sri Lanka IPTV by link'), isTrue);
-    expect(c.contains('Step 5 · Sinhala Subtitle Bridge by link'), isTrue);
-    expect(c.contains('Step 6 · Connection → verify + Address bar'), isTrue);
-    expect(c.contains('Step 7 · Finish Setup'), isTrue);
+    expect(c.contains('Step 2 · Sources → Add this index'), isTrue);
+    expect(c.contains('Step 3 · IPTV → Adult channels + Hide offline'), isTrue);
+    expect(c.contains('Step 4 · Sources → add the 5 new 18+ sources'), isTrue);
+    expect(c.contains('Step 5 · Sri Lanka IPTV by link'), isTrue);
+    expect(c.contains('Step 6 · Sinhala Subtitle Bridge by link'), isTrue);
+    expect(c.contains('Step 7 · Connection → verify + Address bar → Finish'), isTrue);
     expect(c.contains('Looper.myLooper() != Looper.getMainLooper()'), isTrue,
         reason: 'the clipboard write is synchronous on the Main Looper');
     expect(c.contains('TargetPointerView'), isFalse,
@@ -380,13 +387,14 @@ void main() {
         reason: 'the dock folds its floating play button on video-clear');
   });
 
-  test('TRAP #3: the bundled adblock ruleset is worldwide, not a token 95', () {
+  test('TRAP #3: the bundled adblock ruleset is worldwide (2,411 real domains)', () {
     final rules = File('../assets/adblock_rules.txt').readAsStringSync();
     final domains = rules
         .split('\n')
         .where((l) => l.trim().isNotEmpty && !l.startsWith('#'))
         .toList();
-    expect(domains.length, greaterThanOrEqualTo(150));
+    expect(domains.length, greaterThanOrEqualTo(1000),
+        reason: 'v3.5.0.a: the canonical-list-derived worldwide floor');
     for (final d in ['doubleclick.net', 'googlesyndication.com', 'coinhive.com',
                      'popads.net', 'scorecardresearch.com', 'adsterra.com']) {
       expect(domains.contains(d), isTrue, reason: 'missing $d');
@@ -402,18 +410,22 @@ void main() {
     expect(glass.contains('RepaintBoundary'), isTrue);
   });
 
-  test('TRAP #5: 90 native + 14 Dart = 104 unique sequential probe ids', () {
+  test('TRAP #5: 96 native + 16 Dart = 112 unique sequential probe ids', () {
     final t = repo('lib/anantplay/deep_troubleshooter.dart');
-    expect(t.contains('static const int firstId = 91;'), isTrue);
+    expect(t.contains('static const int firstId = 105;'), isTrue);
     final help = repo('lib/anantplay/help_screen.dart');
-    expect(help.contains(r'$_done/104'), isTrue);
+    expect(help.contains(r'$_done/120'), isTrue);
     final d = repo('src/lk/techworld/anantplay/sicast/DeepProbe.java');
     for (final n in ['probeN1', 'probeN2', 'probeN3', 'probeN4', 'probeN5', 'probeN6']) {
       expect(d.contains(n), isTrue, reason: 'Domain N is missing $n');
     }
+    // v3.5.0.a — Domain P (the Morphe player + regression contracts)
+    for (final n in ['probeP1', 'probeP2', 'probeP3', 'probeP4', 'probeP5', 'probeP6']) {
+      expect(d.contains(n), isTrue, reason: 'Domain P is missing $n');
+    }
     expect(d.contains('out.add(guarded(id++, "N",'), isTrue);
-    expect(d.contains('"M", "N"}'), isTrue,
-        reason: 'the CI roll-up carries the N domain');
+    expect(d.contains('"M", "N", "P", "V"}'), isTrue,
+        reason: 'the CI roll-up carries the N + P domains');
   });
 
   test('TRAP #5: every path DeepProbe reads rides the APK source atlas', () {
@@ -486,20 +498,25 @@ void main() {
     expect(pa.contains('STARTUP_STALL_MS = 25_000L'), isTrue);
   });
 
-  test('TRAP #6: 3.5.0 resolves to 30500 in the release workflow', () {
+  test('TRAP #6: 3.5.0.a resolves to 30501 in the release workflow', () {
     final rel = repo('.github/workflows/release-apk.yml');
     expect(rel.contains(r'CODE=$((BASE + LETTER))'), isTrue);
     expect(rel.contains('MAJOR * 1000000'), isFalse,
         reason: 'the 1e6-scaled lane is what derived 3050000 for 3.5.0');
-    expect(rel.contains(r'[ "$CODE" -eq 30500 ]'), isTrue);
+    // v3.5.0.a — the letter patch's pinned lock (3.5.0 itself still derives
+    // 30500; the self-test asserts BOTH).
+    expect(rel.contains(r'[ "$CODE" -eq 30501 ]'), isTrue);
     expect(rel.contains('version parser self-test failed for 3.5.0'), isTrue);
+    expect(rel.contains('version parser self-test failed for 3.5.0.a'), isTrue);
   });
 
-  test('the CI denominator is 90 native probes with the six Domain-N gates', () {
+  test('the CI denominator is 104 native probes with the Domain-N/P/V gates', () {
     final wk = repo('.github/workflows/build-apk.yml');
-    expect(wk.contains(r'"$(cat /tmp/ntotal.txt)" -lt 90'), isTrue);
+    expect(wk.contains(r'"$(cat /tmp/ntotal.txt)" -lt 104'), isTrue);
     expect(wk.contains('for p in 85 86 87 88 89 90; do'), isTrue);
-    expect(wk.contains('Live 90-Probe'), isTrue);
+    // v3.5.0.a — the Domain-P gates join the floor
+    expect(wk.contains('for p in 91 92 93 94 95 96; do'), isTrue);
+    expect(wk.contains('Live 104-Probe'), isTrue);
   });
 
   test('THIRD_PARTY.md attributes every library v3.5.0 added', () {

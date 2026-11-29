@@ -38,7 +38,8 @@ import 'bridge.dart';
 import 'settings_mirror.dart';
 import 'subtitle_style.dart';
 import 'package:anantplay_ui/main.dart'
-    show wallpaperSchemeAvailable, kWallpaperUnavailableCaption;
+    show wallpaperSchemeAvailable, kWallpaperUnavailableCaption,
+        ShellRootState;
 
 /// v3.4.6.k — the Interface size label (85–115% around the 14sp studio base).
 String _interfaceSizeLabel(double v) {
@@ -729,12 +730,91 @@ class _PlaybackSubtitlesPageState extends State<_PlaybackSubtitlesPage> {
           ),
           _SegmentedRow(
             title: 'Long-press speed',
+            subtitle: 'The speed the hold starts at (then slide the ruler)',
             labels: const ['1.5x', '2.0x', '2.5x'],
             selected: const [150, 200, 250]
                 .indexOf(s.i(SettingsMirror.kLongPressSpeedX, 200))
                 .clamp(0, 2),
             onChanged: (i) => scope.putInt(
                 SettingsMirror.kLongPressSpeedX, const [150, 200, 250][i]),
+          ),
+          // ── v3.5.0.a — THE MORPHE PLAYER LAYER ──────────────────────────
+          _ActionRow(
+            title: 'Video Effects',
+            key: const ValueKey('video-effects-row'),
+            subtitle:
+                'Live GPU color presets — now: ${_videoEffectLabel(s.videoEffect)}',
+            onTap: () => _cycleVideoEffect(context, s.videoEffect),
+          ),
+          // ── v3.5.0.a Phase 3 — THE CINEMA EXPANSION (1:1 with the native
+          // Player Customization sheet: same keys, same values, same lanes).
+          _SegmentedRow(
+            title: 'Video effect strength',
+            subtitle:
+                'Low / Medium / High — Morphe strength tiers',
+            labels: const ['Low', 'Med', 'High'],
+            selected: ['low', 'medium', 'high']
+                .indexOf(s.s(SettingsMirror.kVideoEffectStrength, 'medium'))
+                .clamp(0, 2),
+            onChanged: (i) => scope.putString(
+                SettingsMirror.kVideoEffectStrength,
+                ['low', 'medium', 'high'][i]),
+          ),
+          _ActionRow(
+            title: 'Default playback speed',
+            key: const ValueKey('default-speed-row'),
+            subtitle:
+                'Fresh sessions start at ${(s.defaultSpeedPm / 1000).toStringAsFixed(2)}x '
+                '(0.25x–3.0x) — set any speed in the player speed sheet '
+                '(Make default)',
+            onTap: () => _cycleDefaultSpeed(context, s.defaultSpeedPm),
+          ),
+          _SegmentedRow(
+            title: 'Overlay opacity',
+            subtitle: 'How strong the cinema HUD scrims and chrome are',
+            labels: const ['40%', '70%', '100%'],
+            selected: [40, 70, 100]
+                .indexOf(
+                    s.i(SettingsMirror.kOverlayOpacity, 100))
+                .clamp(0, 2),
+            onChanged: (i) => scope.putInt(
+                SettingsMirror.kOverlayOpacity, const [40, 70, 100][i]),
+          ),
+          _SwitchRow(
+            title: 'Hide status bar (immersive)',
+            subtitle: 'Both system bars hide while a movie plays',
+            value: s.b(SettingsMirror.kHideStatusBar, false),
+            onChanged: (v) =>
+                scope.putBool(SettingsMirror.kHideStatusBar, v),
+          ),
+          _SwitchRow(
+            title: 'Audio normalization (night DRC)',
+            subtitle: 'A real limiter for late-night viewing — yields to '
+                'the Ghost Mode audio offload automatically',
+            value: s.b(SettingsMirror.kAudioDrcNight, false),
+            onChanged: (v) =>
+                scope.putBool(SettingsMirror.kAudioDrcNight, v),
+          ),
+          _SegmentedRow(
+            title: 'Radial wheel trigger',
+            subtitle: 'How the quick-action wheel opens from the hold',
+            labels: const ['Drag up', 'Tap'],
+            selected: s.radialTrigger == 'tap' ? 1 : 0,
+            onChanged: (i) => scope.putString(
+                SettingsMirror.kRadialTrigger, i == 1 ? 'tap' : 'up'),
+          ),
+          _ActionRow(
+            title: 'Gesture guide',
+            key: const ValueKey('gesture-guide-row'),
+            subtitle:
+                'Replay the 4-card hold-ruler / wheel / swipe / effects guide',
+            onTap: () {
+              // The guide replays on the NEXT player launch (the native
+              // CinemaGuideOverlay checks K_PLAYER_GUIDE_SEEN on mount).
+              scope.putBool(SettingsMirror.kPlayerGuideSeen, false);
+              showMornyeGlassNotification(context,
+                  message: 'The gesture guide shows on your next video');
+            },
           ),
           _SegmentedRow(
             title: 'Seek step',
@@ -846,6 +926,58 @@ class _BrowserPrivacyPage extends StatelessWidget {
   }
 }
 
+/// v3.5.0.a — the Video Effects ladder (mirrors CinemaVideoEffects.IDS).
+const List<List<String>> _kVideoEffects = [
+  ['off', 'Off (Original)'],
+  ['enhance', 'Enhance'],
+  ['vivid', 'Vivid colors'],
+  ['contrast', 'More contrast'],
+  ['sharpen', 'Sharpen'],
+  ['brighten', 'Brighten dark scenes'],
+  ['warm', 'Warm colors'],
+  ['cb_deutan', 'Colorblind assist (Deuteranopia)'],
+  ['cb_protan', 'Colorblind assist (Protanopia)'],
+  ['cb_tritan', 'Colorblind assist (Tritanopia)'],
+  // v3.5.0.a Phase 3 — the validated Morphe artistic roster (10 more)
+  ['bw', 'Black and white'],
+  ['night_vision', 'Night vision'],
+  ['thermal', 'Thermal camera'],
+  ['sepia', 'Old film (sepia)'],
+  ['vhs', 'VHS tape'],
+  ['crt', 'CRT TV'],
+  ['retro_handheld', 'Retro handheld'],
+  ['invert', 'Inverted colors'],
+  ['cinema_night', 'Cinema Night (warm dim)'],
+  ['cool_daylight', 'Cool Daylight'],
+];
+
+String _videoEffectLabel(String id) =>
+    _kVideoEffects.firstWhere((e) => e.first == id,
+        orElse: () => const ['off', 'Off (Original)'])[1];
+
+/// Cycles to the next preset and persists it (the in-player wheel opens the
+/// full sheet; this row is the quick lane from Settings).
+void _cycleVideoEffect(BuildContext context, String current) {
+  final scope = AppState.of(context).scope;
+  final idx = _kVideoEffects.indexWhere((e) => e.first == current);
+  final next = _kVideoEffects[(idx < 0 ? 0 : idx + 1) % _kVideoEffects.length];
+  scope.putString(SettingsMirror.kVideoEffect, next.first);
+  showMornyeGlassNotification(context,
+      message: 'Video Effects: ${next[1]}');
+}
+
+/// v3.5.0.a Phase 3 — cycles the fresh-session DEFAULT SPEED through the
+/// same stops the player's speed sheet offers (0.25x → 3.0x, then 1.0x).
+void _cycleDefaultSpeed(BuildContext context, int currentPm) {
+  final scope = AppState.of(context).scope;
+  const stops = <int>[250, 500, 750, 1000, 1250, 1500, 1750, 2000, 2500, 3000];
+  final idx = stops.indexOf(currentPm);
+  final next = stops[(idx < 0 ? 3 : idx + 1) % stops.length];
+  scope.putInt(SettingsMirror.kDefaultSpeed, next);
+  showMornyeGlassNotification(context,
+      message: 'Default speed: ${(next / 1000).toStringAsFixed(2)}x');
+}
+
 /// PAGE 5 — Cast & Network.
 class _CastNetworkPage extends StatelessWidget {
   const _CastNetworkPage();
@@ -856,6 +988,16 @@ class _CastNetworkPage extends StatelessWidget {
       title: 'Cast & Network',
       children: [
         SettingsGroup(children: const [_CastRows()]),
+        // ── v3.5.0.a — THE OFFICIAL ANANTPLAY PiP OVERLAY HELPER ──────────
+        SettingsGroup(children: [
+          _ActionRow(
+            title: 'Disable Official AnantPlay PiP overlay',
+            key: const ValueKey('official-pip-helper'),
+            subtitle: "Opens official AnantPlay's app info — turn its "
+                'floating red Cast box off in 2 taps',
+            onTap: () => AnantPlay.instance.openOfficialAppInfo(),
+          ),
+        ]),
       ],
     );
   }
@@ -1609,8 +1751,81 @@ class _SubtitleStudioRows extends StatelessWidget {
         onChanged: (i) => scope.putString(SettingsMirror.kAspectMode,
             ['fit', 'fill', '16:9', 'stretch'][i]),
       ),
+      // ── v3.5.0.a Phase 5 — THE BYOK GEMINI KEY (engine D of the 4-engine
+      // EN→SI failover). SENSITIVE BY DESIGN: the stored key is NEVER shown
+      // back (the dialog starts empty), never exported in a backup, and is
+      // redacted by PrivacyScrubber. Blank + Save clears it.
+      _ActionRow(
+        title: 'Gemini translate key (BYOK)',
+        key: const ValueKey('gemini-key-row'),
+        subtitle: 'Your own Google AI Studio key — the 4th translation '
+            'engine when the free ones fail. Never exported in backups.',
+        onTap: () => _editGeminiKey(context),
+      ),
     ]);
   }
+}
+
+/// v3.5.0.a Phase 5 — the BYOK Gemini key dialog: an EMPTY field (the stored
+/// key is never displayed back), Save writes K_GEMINI_API_KEY, a blank Save
+/// clears it. The key rides the x-goog-api-key header lane at runtime.
+Future<void> _editGeminiKey(BuildContext context) async {
+  final scope = AppState.of(context).scope;
+  final key = TextEditingController();
+  final scheme = Theme.of(context).colorScheme;
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: scheme.surfaceContainerHighest,
+      title: const Text('Gemini translate key (BYOK)'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text(
+          'Optional. Paste your Google AI Studio key — it becomes engine D of '
+          'the EN→Sinhala subtitle failover (A googleapis → B clients5 → '
+          'C MyMemory → D Gemini).\n\n'
+          'The stored key is never shown back here, never included in a '
+          'settings backup, and redacted in diagnostics. Leave blank and '
+          'save to clear it.',
+          textAlign: TextAlign.start,
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: key,
+          autofocus: true,
+          obscureText: true,
+          maxLength: 160,
+          decoration: const InputDecoration(
+            hintText: 'AIza…',
+            counterText: '',
+          ),
+          inputFormatters: [
+            FilteringTextInputFormatter.singleLineFormatter,
+          ],
+        ),
+      ]),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Save'),
+        ),
+      ],
+    ),
+  );
+  if (saved == true) {
+    final v = key.text.trim();
+    scope.putString(SettingsMirror.kGeminiApiKey, v);
+    if (context.mounted) {
+      showMornyeGlassNotification(context,
+          message: v.isEmpty
+              ? 'Gemini BYOK key cleared'
+              : 'Gemini BYOK key saved (engine D armed)');
+    }
+  }
+  key.dispose();
 }
 
 class _AnantPlayRows extends StatelessWidget {
@@ -2080,6 +2295,32 @@ class _BrowserRows extends StatelessWidget {
         value: s.showBrowserDock,
         onChanged: (v) =>
             scope.putBool(SettingsMirror.kShowBrowserDock, v),
+      ),
+      // ── v3.5.0.a Phase 4 — THE FULL-SCREEN BROWSER TOGGLE (1 tap hides the
+      // whole browser chrome; the in-browser pill + Settings both flip it).
+      _SwitchRow(
+        title: 'Full-screen browser',
+        subtitle: 'Webpages fill 100% of the screen — a translucent edge '
+            'pill restores the chrome',
+        value: s.browserFullscreen,
+        onChanged: (v) =>
+            scope.putBool(SettingsMirror.kBrowserFullscreen, v),
+      ),
+      // ── v3.5.0.a Phase 4 — MANAGE WEBSITE & GOOGLE SIGN-IN: opens Google
+      // Sign-In in a NORMAL persistent tab (cookies persist across restarts —
+      // YouTube/Google/streaming logins; the clean Chrome-mobile UA never
+      // trips the 403 disallowed_useragent wall; the app stores NO password).
+      _ActionRow(
+        title: 'Manage Website & Google Sign-In',
+        key: const ValueKey('google-signin-row'),
+        subtitle: 'Sign in once in a persistent browser tab — YouTube and '
+            'streaming logins survive restarts',
+        onTap: () {
+          ShellRootState.of(context).openBrowserTab(
+              'https://accounts.google.com/');
+          showMornyeGlassNotification(context,
+              message: 'Sign in once — the login persists in this browser');
+        },
       ),
       _SegmentedRow(
         title: 'Omnibar position',

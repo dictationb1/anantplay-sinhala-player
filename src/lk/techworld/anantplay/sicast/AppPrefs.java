@@ -252,13 +252,88 @@ public final class AppPrefs {
      */
     public static final String K_COACH_COMPLETED = "coachCompleted";      // bool
 
+    // ══ v3.5.0.a — THE MORPHE PLAYER LAYER KEYS ═══════════════════════
+    /** v3.5.0.a — the real-time Media3 video-effects preset (CinemaVideoEffects
+     *  IDS index): "off" (default — zero GPU) · enhance · vivid · contrast ·
+     *  sharpen · brighten · warm · cb_deutan · cb_protan · cb_tritan.
+     *  Wired in Settings → Playback &amp; Subtitles + the radial wheel's
+     *  Video Effects sheet; backed up. */
+    public static final String K_VIDEO_EFFECT = "videoEffect";           // string (default "off")
+    /** v3.5.0.a — the video-effect ladder's default + the full id set,
+     *  duplicated here BY DESIGN: AppPrefs is pure Java (the JVM lab's javac
+     *  set) while CinemaVideoEffects is Android/media3-typed, so the prefs
+     *  layer owns its own copy of the ladder ids. The two MUST stay in sync
+     *  (the v350a lab + H-audits assert the ids verbatim). */
+    public static final String VIDEO_EFFECT_OFF = "off";
+    public static final List<String> VIDEO_EFFECT_IDS = java.util.Collections.unmodifiableList(
+        java.util.Arrays.asList("off", "enhance", "vivid", "contrast", "sharpen",
+            "brighten", "warm", "cb_deutan", "cb_protan", "cb_tritan",
+            // v3.5.0.a Phase 3 — the validated Morphe artistic roster (10 more)
+            "bw", "night_vision", "thermal", "sepia", "vhs", "crt",
+            "retro_handheld", "invert", "cinema_night", "cool_daylight"));
+    /** v3.5.0.a — the Cinema Player gesture guide (CinemaGuideOverlay): false
+     *  until the user has SEEN (or skipped) the 4-card first-launch guide.
+     *  Replayable any time from Player Settings → Gesture guide. A device
+     *  UX-state key → NOT in BACKUP_KEYS (a fresh install re-shows it). */
+    public static final String K_PLAYER_GUIDE_SEEN = "playerGuideSeen";  // bool (default false)
+    /** v3.5.0.a — the radial wheel's hold trigger: "up" (drag up from the
+     *  hold — Morphe's launcher gesture, default) or "tap" (the center-edge
+     *  trigger chip). Configurable in Player Settings; backed up. */
+    public static final String K_RADIAL_TRIGGER = "radialTrigger";       // "up" | "tap" (default up)
+
+    // ══ v3.5.0.a Phase 3 — THE NEXT-LEVEL CINEMA EXPANSION KEYS ═════════
+    /** v3.5.0.a — the video-effect STRENGTH TIER (Morphe itself ships
+     *  "Enhance (low/medium/high)", validating this design): "low" | "medium"
+     *  | "high", default "medium". Scales every preset's parameters; backed up. */
+    public static final String K_VIDEO_EFFECT_STRENGTH = "videoEffectStrength"; // string (default "medium")
+    /** v3.5.0.a — the DEFAULT PLAYBACK SPEED for fresh sessions, per-mille
+     *  (250 = 0.25x … 3000 = 3.00x; default 1000 = 1.00x). The speed sheet's
+     *  "Make default" writes it; a restore re-applies it. Backed up. */
+    public static final String K_DEFAULT_SPEED = "defaultSpeed";         // int per-mille (default 1000)
+    /** v3.5.0.a — the cinema HUD overlay OPACITY (scrims + chrome), percent
+     *  10–100 (default 100 = full Morphe dark-glass). Backed up. */
+    public static final String K_OVERLAY_OPACITY = "overlayOpacity";     // int 10..100 (default 100)
+    /** v3.5.0.a — Hide Status Bar / Immersive Mode: keep BOTH system bars
+     *  hidden while the Cinema Player owns the screen (they still reveal
+     *  transiently on edge swipe). Default false. Backed up. */
+    public static final String K_HIDE_STATUS_BAR = "hideStatusBar";      // bool (default false)
+    /** v3.5.0.a — Audio Normalization / Night-Mode DRC: a real
+     *  DynamicsCompressor on the audio session (API 31+) with a soft-cap
+     *  fallback on 26–30, coordinated with LoudnessEnhancer and Ghost-Mode
+     *  AudioOffload (Guardrail #7 — offload always wins, DRC detaches).
+     *  Default false. Backed up. */
+    public static final String K_AUDIO_DRC_NIGHT = "audioDrcNight";      // bool (default false)
+
+    // ══ v3.5.0.a Phase 4 — THE FULL-SCREEN MULTI-TAB BROWSER KEY ══════
+    /** v3.5.0.a — the 1-tap browser Full-Screen toggle (webpages fill 100% of
+     *  the screen, top chrome auto-hides; a translucent edge pill exits).
+     *  Persisted so a restart keeps the mode; backed up. */
+    public static final String K_BROWSER_FULLSCREEN = "browserFullscreen"; // bool (default false)
+
+    // ══ v3.5.0.a Phase 5 — THE BYOK TRANSLATION ENGINE KEY (SENSITIVE) ═
+    /** v3.5.0.a — the optional user's own Gemini API key (BYOK, engine D of
+     *  the 4-engine EN→SI failover; generativelanguage.googleapis.com).
+     *  SENSITIVE BY LAW: NEVER in BACKUP_KEYS (no plaintext export), NEVER in
+     *  the SettingsMirror typed getters the Flutter UI reads, and always
+     *  redacted by PrivacyScrubber. Default "". */
+    public static final String K_GEMINI_API_KEY = "geminiApiKey";          // string (default "") — SENSITIVE
+
     /** Every key SettingsBackup carries (ordered — the export JSON is stable). */
     /**
      * v3.4.3 — keys that must NEVER travel in a backup (device/permission state).
      * They are the documented exception to "every pref is backed up".
      */
     public static final List<String> DEVICE_STATE_KEYS = Arrays.asList(
-        K_ONBOARDING_DONE, K_ONBOARDING_STAGE, K_ONBOARDING_VERSION);
+        K_ONBOARDING_DONE, K_ONBOARDING_STAGE, K_ONBOARDING_VERSION,
+        // v3.5.0.a — the player gesture guide is a first-run UX surface of THIS
+        // device: a restore onto a fresh phone re-shows it once.
+        K_PLAYER_GUIDE_SEEN,
+        // v3.5.0.a Phase 5 — K_GEMINI_API_KEY is the SENSITIVE exception: the
+        // user's own key must NEVER travel in a plaintext backup export. It
+        // joins the documented never-exported set (it is per-device private
+        // data, never device-restore state — the privacy law is the same: no
+        // export, ever; PrivacyScrubber additionally redacts it in any log).
+        K_GEMINI_API_KEY);
 
     // ══ v3.4.6.h — THE TYPE-SAFETY LAW (the Integer→Long crash killer) ════════
     //
@@ -440,7 +515,18 @@ public final class AppPrefs {
         // v3.4.6.m - Low Data Mode + the Setup Coach completion stamp
         K_LOW_DATA_MODE, K_COACH_COMPLETED,
         // v3.5.0 - the deep-optimization toggles ride the same lossless backup
-        K_SHOW_BROWSER_DOCK, K_THERMAL_AUTO_PROTECT, K_NET_ENGINE);
+        K_SHOW_BROWSER_DOCK, K_THERMAL_AUTO_PROTECT, K_NET_ENGINE,
+        // v3.5.0.a - the Morphe player layer: the video-effects preset + the
+        // radial wheel trigger (the gesture-guide SEEN stamp is device state)
+        K_VIDEO_EFFECT, K_RADIAL_TRIGGER,
+        // v3.5.0.a Phase 3 - the cinema expansion: strength tier, default
+        // speed, overlay opacity, immersive status bar, night-mode DRC
+        K_VIDEO_EFFECT_STRENGTH, K_DEFAULT_SPEED, K_OVERLAY_OPACITY,
+        K_HIDE_STATUS_BAR, K_AUDIO_DRC_NIGHT,
+        // v3.5.0.a Phase 4 - the browser full-screen toggle
+        K_BROWSER_FULLSCREEN);
+        // K_GEMINI_API_KEY is SENSITIVE: never in BACKUP_KEYS (see its javadoc).
+        // A backup must never carry a user's Gemini key in plaintext.
 
     // ── the normalizers (pure — Mornye's normalizeXxx pattern) ─────────────────
 
@@ -869,6 +955,18 @@ public final class AppPrefs {
                         : Boolean.parseBoolean(String.valueOf(raw)) ? Boolean.TRUE : Boolean.FALSE;
                 case K_MIDNIGHT_DIM_PCT:
                     return normalizeDimPct(Integer.parseInt(String.valueOf(raw).trim()));
+                // v3.5.0.a — the Morphe player layer round-trips Backup & Restore
+                case K_VIDEO_EFFECT: return normalizeVideoEffect(String.valueOf(raw));
+                case K_RADIAL_TRIGGER: return normalizeRadialTrigger(String.valueOf(raw));
+                // v3.5.0.a Phase 3 — the cinema expansion round-trips too
+                case K_VIDEO_EFFECT_STRENGTH: return normalizeVideoEffectStrength(String.valueOf(raw));
+                case K_DEFAULT_SPEED: return Integer.valueOf(normalizeDefaultSpeed(((Number) raw instanceof Number ? (Number) raw : Integer.parseInt(String.valueOf(raw).trim())).intValue()));
+                case K_OVERLAY_OPACITY: return Integer.valueOf(normalizeOverlayOpacity(((Number) raw instanceof Number ? (Number) raw : Integer.parseInt(String.valueOf(raw).trim())).intValue()));
+                case K_HIDE_STATUS_BAR: case K_AUDIO_DRC_NIGHT:
+                // v3.5.0.a Phase 4 — the browser full-screen toggle
+                case K_BROWSER_FULLSCREEN:
+                    return raw instanceof Boolean ? raw
+                        : Boolean.parseBoolean(String.valueOf(raw)) ? Boolean.TRUE : Boolean.FALSE;
                 default: return null;                                 // unknown key → reject
             }
         } catch (Throwable t) {
@@ -1079,6 +1177,81 @@ public final class AppPrefs {
     public static String netEngine(SharedPreferences p) {
         String v = p.getString(K_NET_ENGINE, "auto");
         return "classic".equals(v) ? "classic" : "auto";
+    }
+    // ── v3.5.0.a — the Morphe player layer readers ──────────────────────────
+    /** The video-effects preset id, always one of VIDEO_EFFECT_IDS. */
+    public static String videoEffect(SharedPreferences p) {
+        return normalizeVideoEffect(p == null ? VIDEO_EFFECT_OFF
+                : p.getString(K_VIDEO_EFFECT, VIDEO_EFFECT_OFF));
+    }
+    /** True once the 4-card player gesture guide has been seen/skipped. */
+    public static boolean playerGuideSeen(SharedPreferences p) {
+        return p != null && p.getBoolean(K_PLAYER_GUIDE_SEEN, false);
+    }
+    /** True when the radial wheel opens on the drag-up launcher gesture
+     *  (Morphe default); false = the center-edge tap trigger. */
+    public static boolean radialTriggerUp(SharedPreferences p) {
+        return !"tap".equals(p == null ? null : p.getString(K_RADIAL_TRIGGER, "up"));
+    }
+    /** Normalizes a video-effect preset id to the shipped ladder (off on junk). */
+    public static String normalizeVideoEffect(String v) {
+        return v != null && VIDEO_EFFECT_IDS.contains(v) ? v : VIDEO_EFFECT_OFF;
+    }
+    /** Normalizes the radial trigger to "up" | "tap". */
+    public static String normalizeRadialTrigger(String v) {
+        return "tap".equals(v) ? "tap" : "up";
+    }
+    // ── v3.5.0.a Phase 3 — the cinema expansion readers/normalizers ──────────
+    /** The effect strength tier: "low" | "medium" | "high" (medium on junk). */
+    public static String normalizeVideoEffectStrength(String v) {
+        return "low".equals(v) || "high".equals(v) ? v : "medium";
+    }
+    /** The persisted effect strength tier (Morphe's low/medium/high). */
+    public static String videoEffectStrength(SharedPreferences p) {
+        return normalizeVideoEffectStrength(p == null ? "medium"
+                : p.getString(K_VIDEO_EFFECT_STRENGTH, "medium"));
+    }
+    /** The default playback speed in per-mille, clamped 250–3000 (0.25x–3.0x). */
+    public static int normalizeDefaultSpeed(int perMille) {
+        return perMille < 250 ? 250 : (perMille > 3000 ? 3000 : perMille);
+    }
+    /** The fresh-session default playback speed (per-mille, default 1000 = 1.0x). */
+    public static int defaultSpeedPm(SharedPreferences p) {
+        return normalizeDefaultSpeed(p == null ? 1000 : safeGetInt(p, K_DEFAULT_SPEED, 1000));
+    }
+    /** The HUD overlay opacity percent 10–100 (default 100). */
+    public static int normalizeOverlayOpacity(int pct) {
+        return pct < 10 ? 10 : (pct > 100 ? 100 : pct);
+    }
+    /** The HUD overlay opacity percent (scrims + chrome dimming). */
+    public static int overlayOpacityPct(SharedPreferences p) {
+        return normalizeOverlayOpacity(p == null ? 100 : safeGetInt(p, K_OVERLAY_OPACITY, 100));
+    }
+    /** Hide Status Bar / immersive mode while the cinema player is up. */
+    public static boolean hideStatusBar(SharedPreferences p) {
+        return p != null && p.getBoolean(K_HIDE_STATUS_BAR, false);
+    }
+    /** Audio normalization / night-mode DRC (coordinated with the offload lane). */
+    public static boolean audioDrcNight(SharedPreferences p) {
+        return p != null && p.getBoolean(K_AUDIO_DRC_NIGHT, false);
+    }
+    // ── v3.5.0.a Phase 4 — the browser full-screen reader ──────────────────────
+    /** The browser Full-Screen toggle (webpage fills the whole screen). */
+    public static boolean browserFullscreen(SharedPreferences p) {
+        return p != null && p.getBoolean(K_BROWSER_FULLSCREEN, false);
+    }
+    // ── v3.5.0.a Phase 5 — the BYOK Gemini key reader (SENSITIVE) ─────────────
+    /** The user's own Gemini API key (BYOK engine D). Sensitive: read here,
+     *  never exported (not in BACKUP_KEYS), always scrubbed in diagnostics. */
+    public static String geminiApiKey(SharedPreferences p) {
+        try {
+            String v = p == null ? "" : p.getString(K_GEMINI_API_KEY, "");
+            if (v == null) return "";
+            v = v.trim();
+            return v.length() > 160 ? v.substring(0, 160) : v;   // sane bound
+        } catch (Throwable t) {
+            return "";
+        }
     }
     /** v3.4.0 - the desktop user-agent switch (was read inline before). */
     public static boolean webDesktopUa(SharedPreferences p) { return p.getBoolean(K_WEB_DESKTOP_UA, false); }

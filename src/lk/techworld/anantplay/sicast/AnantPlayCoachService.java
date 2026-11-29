@@ -74,36 +74,46 @@ public class AnantPlayCoachService extends Service {
     // (the glowing indicator), and the copyable URLs (both built-ins + the
     // user's own custom index URLs are appended at build time).
     private static final Step[] STEPS = new Step[]{
-            // v3.5.0 — THE USER'S EXACT FIELD FLOW (06:12–06:18), 7 steps:
-            // 1 ⚙ Settings → 2 IPTV (Adult + Hide offline) → 3 Sources →
-            // "Add this index" → 4 Sri Lanka IPTV by link → 5 Sinhala Subtitle
-            // Bridge by link → 6 Connection → 7 Finish Setup.
+            // v3.5.0.a — THE EXACT VERIFIED ORDER (video_2 05:26–07:13, live on
+            // Official AnantPlay v2.24.0): Add-this-index comes BEFORE the IPTV
+            // adult unlock (the index rows are what make the 18+ sources
+            // visible at all), and the 5 newly unlocked 18+ sources are their
+            // own step between the unlock and the by-link adds.
+            // 1 ⚙ Settings → 2 Sources "Add this index" (+ Streaming sites /
+            // Free TV channels / Title links) → 3 IPTV (Adult channels: On +
+            // Hide offline channels: On) → 4 Sources: add the 5 unlocked 18+
+            // sources (Verified · adultiptv.net · Izanami · AdihashBCC · 6j9) →
+            // 5 Sri Lanka IPTV by link → 6 Sinhala Subtitle Bridge by link →
+            // 7 Connection (WARP: On · Ad block: On · Address bar: On) →
+            // Finish Setup (returns to Slide 6 Finish — NEVER Slide 1).
             new Step("Step 1 · Top-right ⚙ Settings",
                     "In official AnantPlay, tap the ⚙ at the TOP-RIGHT, then tap Settings.",
                     Arrow.NE, new String[0], "Top-right ⚙ icon"),
-            new Step("Step 2 · IPTV → Adult channels + Hide offline",
-                    "Scroll to IPTV and turn Adult channels: On FIRST (unlocks all 18+ "
-                            + "sources), then Hide offline channels: On.",
-                    Arrow.DOWN, new String[0], "IPTV row"),
-            new Step("Step 3 · Sources → Add this index",
+            new Step("Step 2 · Sources → Add this index",
                     "Open Sources and tap “Add this index” under the AnantPlay index — "
                             + "add the Streaming sites, Free TV channels and Title links rows.",
                     Arrow.DOWN, new String[0], "Add this index"),
-            new Step("Step 4 · Sri Lanka IPTV by link",
+            new Step("Step 3 · IPTV → Adult channels + Hide offline",
+                    "Go back to Settings → IPTV and turn Adult channels: On (unlocks "
+                            + "the 18+ sources), then Hide offline channels: On.",
+                    Arrow.DOWN, new String[0], "IPTV row"),
+            new Step("Step 4 · Sources → add the 5 new 18+ sources",
+                    "Return to Sources and add the five newly unlocked 18+ sources: "
+                            + "Verified · adultiptv.net · Izanami · AdihashBCC · 6j9.",
+                    Arrow.DOWN, new String[0], "18+ source rows"),
+            new Step("Step 5 · Sri Lanka IPTV by link",
                     "Tap “Add an index by link” and 1-tap-copy the Sri Lanka IPTV URL "
                             + "below, paste it and save — add both rows.",
                     Arrow.DOWN, new String[]{URL_SL_IPTV}, "Add an index by link"),
-            new Step("Step 5 · Sinhala Subtitle Bridge by link",
+            new Step("Step 6 · Sinhala Subtitle Bridge by link",
                     "Tap “Add an index by link” again and 1-tap-copy the Sinhala "
                             + "Subtitle Bridge URL below, paste it and save — add both rows.",
                     Arrow.DOWN, new String[]{URL_SI_SUBS_BRIDGE}, "Add an index by link"),
-            new Step("Step 6 · Connection → verify + Address bar",
-                    "Open Connection: verify WARP: On and Ad block: On, then turn "
-                            + "Address bar: On.",
+            new Step("Step 7 · Connection → verify + Address bar → Finish",
+                    "Open Connection: verify WARP: On and Ad block: On, turn "
+                            + "Address bar: On, then tap Finish Setup — the wizard "
+                            + "unlocks and you land back on its Finish slide.",
                     Arrow.DOWN, new String[0], "Connection row"),
-            new Step("Step 7 · Finish Setup",
-                    "Tap Finish Setup below — you are done and the wizard unlocks.",
-                    Arrow.DOWN, new String[0], "Finish Setup"),
     };
 
     /** The animated arrow directions the coach renders. */

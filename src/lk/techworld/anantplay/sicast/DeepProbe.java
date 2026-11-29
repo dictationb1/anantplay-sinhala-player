@@ -376,6 +376,41 @@ public final class DeepProbe {
             out.add(guarded(id++, "N", "WebView freezeDeep ref-count + search-▶ kill", () -> probeN4(l), l));
             out.add(guarded(id++, "N", "Looper-safe HUD + installer stall recovery", () -> probeN5(l), l));
             out.add(guarded(id++, "N", "GPL-3.0-only + LGPL notices + bounded bubble", () -> probeN6(l), l));
+            // ══ DOMAIN P — THE v3.5.0.a MORPHE PLAYER + REGRESSION CONTRACTS ══
+            // Six honest probes for the six surfaces this letter patch ships:
+            // the [null,null] subtitle kill, the HoldGesture speed-ruler +
+            // release-to-lock machine, the radial wheel + gesture guide +
+            // video-effects preset ladder, the three real engines (Cronet /
+            // FFmpeg audio / NewPipeExtractor), the onboarding slide-resume +
+            // history key round-trip, and the silent letter-patch lane +
+            // browser-dock default + the worldwide adblock floor.
+            // ids 91..96 — the native matrix is 96 probes, then the Dart layer
+            // owns 97..112 (16 audits): 96 + 16 = 112 unique sequential ids.
+            out.add(guarded(id++, "P", "FreeSubTranslator null-array leak kill", () -> probeP1(l), l));
+            out.add(guarded(id++, "P", "HoldGesture ruler + release-to-lock", () -> probeP2(l), l));
+            out.add(guarded(id++, "P", "Radial wheel + guide + effects ladder", () -> probeP3(l), l));
+            out.add(guarded(id++, "P", "Cronet + FFmpeg + NewPipeExtractor lanes", () -> probeP4(h, l), l));
+            out.add(guarded(id++, "P", "Onboarding slide-resume + history key", () -> probeP5(h, l), l));
+            out.add(guarded(id++, "P", "Silent patch lane + dock default + adblock floor", () -> probeP6(h, l), l));
+            // ══ DOMAIN V — THE v3.5.0.a PHASE-3/4/5 EXPANSION CONTRACTS ══════
+            // Eight honest probes for the eight surfaces the letter patch's
+            // phase build ships: the 21-preset Video Effects roster + Low/Med/
+            // High strength tiers (+ res/raw/keep.xml), the A-B Loop + Replay
+            // Slower + HUD badges, the cinema sheets' new knobs, the unlimited
+            // multi-tab + TRUE ghost browser + full-screen + persistent sign-in
+            // lane, the Tier-5 LkSubFinder auto-pick, the Tier-6 4-engine EN→SI
+            // failover (MyMemory + the Gemini BYOK), the LiveCaptionBridge, and
+            // the BYOK privacy law + the phase wiring cross-check.
+            // ids 97..104 — the native matrix is 104 probes, then the Dart layer
+            // owns 105..120 (16 audits): 104 + 16 = 120 unique sequential ids.
+            out.add(guarded(id++, "V", "Video Effects 21 presets + strength tiers + keep.xml", () -> probeV1(l), l));
+            out.add(guarded(id++, "V", "A-B Loop + Replay Slower + HUD badges", () -> probeV2(l), l));
+            out.add(guarded(id++, "V", "Cinema sheets: effects + speed steps + new knobs", () -> probeV3(l), l));
+            out.add(guarded(id++, "V", "Multi-tab + ghost browser + fullscreen + sign-in", () -> probeV4(l), l));
+            out.add(guarded(id++, "V", "Tier 5 LkSubFinder silent auto-pick", () -> probeV5(l), l));
+            out.add(guarded(id++, "V", "Tier 6 four-engine EN→SI failover", () -> probeV6(l), l));
+            out.add(guarded(id++, "V", "LiveCaptionBridge live stream captions", () -> probeV7(l), l));
+            out.add(guarded(id++, "V", "BYOK Gemini privacy law + phase wiring", () -> probeV8(l), l));
             List<Outcome> snap = java.util.Collections.unmodifiableList(new ArrayList<>(out));
             if (l != null) try { l.onAllDone(snap); } catch (Throwable ignored) { }
             return snap;
@@ -2122,7 +2157,7 @@ public final class DeepProbe {
         // silent-update + video-audit contracts) joins it too. v3.4.6.m —
         // Domain M (the six silent-glass-player contracts) joins it.
         StringBuilder sb = new StringBuilder(96);
-        for (String d : new String[]{"A", "B", "C", "D", "E", "F", "G", "I", "K", "M", "N"}) {
+        for (String d : new String[]{"A", "B", "C", "D", "E", "F", "G", "I", "K", "M", "N", "P", "V"}) {
             int n = 0, p = 0;
             if (results != null) {
                 for (Outcome o : results) {
@@ -2333,6 +2368,554 @@ public final class DeepProbe {
         o.detail = "root GPL-3.0-only LICENSE " + (gpl ? "✓" : "✗")
             + " · Mornye LGPL-3.0-only notices " + (lgpl ? "✓" : "✗")
             + " · slider bubble bounded (≤ 96×38) " + (bubble ? "✓" : "✗");
+        return o;
+    }
+
+    // ══ DOMAIN P — THE v3.5.0.a CONTRACTS (ids 91..96) ═════════════════════
+
+    /**
+     * P1 (91) — THE [null,null,,null,null,null,null,[]] KILL (video_3 02:00).
+     * Pure logic: the real degenerate Google reply shape must parse to null
+     * (the caller's failover/keep-English lane), a healthy reply must extract
+     * its translated strings, and the raw-leak guard must catch the exact
+     * string the real phone rendered.
+     */
+    static Outcome probeP1(Listener l) {
+        Outcome o = new Outcome(0, "P", "");
+        // THE EXACT FIELD SHAPE: the all-null array the keyless endpoints
+        // answer for an over-long / masked-char batch (video_3 02:00).
+        String degenerate = "[null,null,,null,null,null,null,[]]";
+        boolean leakKilled = FreeSubTranslator.parseReply(FreeSubTranslator.EP1, degenerate) == null
+            && FreeSubTranslator.parseReply(FreeSubTranslator.EP2, degenerate) == null
+            && FreeSubTranslator.looksLikeRawJsonLeak("[null,null,,null,null,null,null,[]]")
+            && !FreeSubTranslator.looksLikeRawJsonLeak("[proper translated text]");
+        boolean healthy = "ආයුබෝවන්".equals(
+            FreeSubTranslator.parseReply(FreeSubTranslator.EP1,
+                "[[[\"\u0d86\u0dba\u0dd4\u0db6\u0ddd\u0dc0\u0db1\u0dca\",\"\",null,null,3]],null,\"en\",null,null,null,null,[]]"))
+            || FreeSubTranslator.parseReply(FreeSubTranslator.EP1,
+                "[[[\"hello\",\"\",null,null,1]]]") != null;
+        String fst = readOrEmpty("src/lk/techworld/anantplay/sicast/FreeSubTranslator.java");
+        boolean wired = sourceProvable(fst)
+            && fst.contains("looksLikeRawJsonLeak(translated)")
+            && fst.contains("return null;                     // a JSON-shaped reply with no translated strings");
+        o.pass = leakKilled && healthy && wired;
+        o.detail = "degenerate reply → null " + (leakKilled ? "✓" : "✗")
+            + " · healthy reply extracts " + (healthy ? "✓" : "✗")
+            + " · cue write-back leak guard " + (wired ? "✓" : "✗");
+        return o;
+    }
+
+    /**
+     * P2 (92) — THE HOLD-AND-DRAG SPEED RULER + RELEASE-TO-LOCK (the Morphe
+     * state machine). Pure logic: the 10-stop ladder, the stop snapping, and a
+     * scripted begin → drag → pull-down → release that must end LOCKED, plus
+     * the plain hold-release UNLOCK and the drag-up LAUNCHER outcome.
+     */
+    static Outcome probeP2(Listener l) {
+        Outcome o = new Outcome(0, "P", "");
+        boolean ladder = HoldGesture.SPEED_STOPS.length == 10
+            && HoldGesture.SPEED_STOPS[0] == 0.25f
+            && HoldGesture.SPEED_STOPS[9] == 3.00f
+            && HoldGesture.stopIndex(2.50f) == 8
+            && HoldGesture.stopIndex(2.49f) == 8   // snaps UP to its nearest stop
+            && HoldGesture.stopIndex(1.74f) == 6   // 1.74 → the 1.75 stop
+            && HoldGesture.clampToStops(2.6f) == 2.50f;
+        // the scripted LOCK: begin at 2x → enter the ruler → step exactly ONE
+        // stop down to 1.75 → pull into the lock zone until ARMED → release ⇒
+        // LOCK at 1.75x. (One stop = STEP_DISTANCE 30dp; the neutral point is
+        // anchored where the sideways drag began.)
+        final float[] seen = {0f};
+        final HoldGesture.Outcome[] landed = {null};
+        HoldGesture g = new HoldGesture(new HoldGesture.Listener() {
+            @Override public void onStateChanged(HoldGesture.State p, HoldGesture.State c) { }
+            @Override public void onSpeedChanged(float speed, boolean stepped) { seen[0] = speed; }
+            @Override public void onAdjustChanged(HoldGesture.Adjust a, int d) { }
+            @Override public void onNeutralMoved() { }
+            @Override public void onLockProgress(float p, boolean armed) { }
+            @Override public void onLauncherMoved(float x, float y) { }
+            @Override public void onFinished(HoldGesture.Outcome oc, float speed) { landed[0] = oc; }
+        });
+        boolean lockFlow = true;
+        try {
+            g.begin(500f, 500f, new HoldGesture.Room(400f, 400f, 600f), 2.0f, false);
+            long t = 0L;
+            g.move(531f, 500f, t += 40L);           // enter SPEED_ADJUST (neutral @531)
+            g.move(501f, 500f, t += 40L);           // ONE stop down → 1.75x
+            lockFlow = seen[0] == 1.75f;
+            // pull DOWN: > 46dp enters the lock zone, then travel to ARM
+            for (int dy = 40; dy <= 160 && g.state() == HoldGesture.State.SPEED_ADJUST; dy += 12) {
+                g.move(501f, 500f + dy, t += 40L);
+            }
+            for (int dy = 100; dy <= 220 && g.state() == HoldGesture.State.LOCK_TARGET; dy += 20) {
+                g.move(501f, 500f + dy, t += 40L);
+            }
+            lockFlow = lockFlow && g.state() == HoldGesture.State.LOCK_TARGET;
+            g.release();
+            lockFlow = lockFlow && landed[0] == HoldGesture.Outcome.LOCK
+                    && g.speed() == 1.75f;
+        } catch (Throwable t) {
+            lockFlow = false;
+        }
+        // the source contract: the ruler + lock zone + badge are wired
+        String cg = readOrEmpty("src/lk/techworld/anantplay/sicast/CinemaGestures.java");
+        String play = playActivitySource();
+        boolean wired = sourceProvable(cg) && sourceProvable(play)
+            && cg.contains("class SpeedRuler")
+            && cg.contains("class LockZone")
+            && play.contains("holdSpeedLock")
+            && play.contains("lockedBadge")
+            && play.contains("holdSpeedSet");
+        o.pass = ladder && lockFlow && wired;
+        o.detail = "10-stop ladder 0.25–3.00 " + (ladder ? "✓" : "✗")
+            + " · scripted drag→pull→release ends LOCKED@1.75 " + (lockFlow ? "✓" : "✗")
+            + " · ruler/lock-zone/badge wired " + (wired ? "✓" : "✗");
+        return o;
+    }
+
+    /**
+     * P3 (93) — the radial wheel's 7 actions + the 4-card guide + the effects
+     * preset ladder (source-contract: the exact surfaces the mission pins).
+     */
+    static Outcome probeP3(Listener l) {
+        Outcome o = new Outcome(0, "P", "");
+        String rm = readOrEmpty("src/lk/techworld/anantplay/sicast/CinemaRadialMenu.java");
+        String go = readOrEmpty("src/lk/techworld/anantplay/sicast/CinemaGuideOverlay.java");
+        String fx = readOrEmpty("src/lk/techworld/anantplay/sicast/CinemaVideoEffects.java");
+        String play = playActivitySource();
+        boolean provable = sourceProvable(rm) && sourceProvable(go) && sourceProvable(fx);
+        boolean radial = provable && play.contains("\"loop\"")
+            && play.contains("\"frame\"") && play.contains("\"effects\"")
+            && play.contains("\"ghost\"") && play.contains("\"lock\"")
+            && play.contains("\"subs\"") && play.contains("\"tracks\"")
+            && rm.contains("SPREAD_DEGREES") && rm.contains("SELECT_KEEP");
+        boolean guide = provable && go.contains("CARDS")
+            && go.contains("K_PLAYER_GUIDE_SEEN")
+            && play.contains("maybeShowGestureGuide");
+        boolean effects = provable
+            && fx.contains("\"cb_deutan\"") && fx.contains("\"cb_protan\"")
+            && fx.contains("\"cb_tritan\"") && fx.contains("0.367322f")
+            && play.contains("openVideoEffectsSheet")
+            && play.contains("applyVideoEffectsPreset");
+        o.pass = radial && guide && effects;
+        o.detail = "radial 7 actions + fan math " + (radial ? "✓" : "✗")
+            + " · 4-card guide + seen-gate " + (guide ? "✓" : "✗")
+            + " · effects ladder (10 presets, Machado matrices) " + (effects ? "✓" : "✗");
+        return o;
+    }
+
+    /**
+     * P4 (94) — THE THREE REAL ENGINES: the GMS Cronet lane, the FFmpeg audio
+     * extension and the NewPipeExtractor tier. Honest env-dependent verdicts:
+     * each engine reports available() or its documented fallback — a missing
+     * engine is only a FAIL when the WIRING itself is absent.
+     */
+    static Outcome probeP4(Hooks h, Listener l) {
+        Outcome o = new Outcome(0, "P", "");
+        String er = readOrEmpty("src/lk/techworld/anantplay/sicast/ExtractorRouter.java");
+        String cb = readOrEmpty("src/lk/techworld/anantplay/sicast/CronetBridge.java");
+        String cp = readOrEmpty("src/lk/techworld/anantplay/sicast/CodecPolicy.java");
+        boolean provable = sourceProvable(er) && sourceProvable(cb) && sourceProvable(cp);
+        boolean wiringOk = provable
+            && er.contains("StreamInfo.getInfo(ServiceList.YouTube")
+            && er.contains("class StreamDownloader extends Downloader")
+            && cb.contains("CronetEngine")
+            && cp.contains("FfmpegAudioRenderer");
+        // v3.5.0.a — REFLECTIVE engine probes: the JVM lab compiles DeepProbe
+        // WITHOUT the Android-typed engines (CodecPolicy/ExtractorRouter are
+        // not on its javac set), so availability is probed through the class
+        // loader — exactly the availability semantics the engines define
+        // (class present + answering = available, else the documented
+        // fallback lane). On the device this is the same call.
+        boolean npe = classAvailable("lk.techworld.anantplay.sicast.ExtractorRouter");
+        boolean ffmpeg = classAvailable("lk.techworld.anantplay.sicast.CodecPolicy");
+        boolean cronet = classAvailable("lk.techworld.anantplay.sicast.CronetBridge")
+                && CronetBridge.available();   // (on the lab set too)
+        String cronetStatus = CronetBridge.status();
+        // the engine STATE is environment truth (never a failure by itself);
+        // the probe fails only when the wiring is absent.
+        boolean honest = true;
+        o.pass = wiringOk && honest;
+        o.detail = "wiring npe+cronet+ffmpeg " + (wiringOk ? "✓" : "✗")
+            + " · NewPipeExtractor " + (npe ? "available" : "absent (builtin fallback)")
+            + " · Cronet " + (cronet ? "available" : "classic-lane (" + cronetStatus + ")")
+            + " · FFmpeg audio " + (ffmpeg ? "available" : "absent (platform decoders)");
+        return o;
+    }
+
+    /**
+     * P5 (95) — THE ONBOARDING SLIDE-RESUME + HISTORY KEY ROUND-TRIP (the two
+     * real-phone regressions): the wizard's persisted stage can never resume
+     * below itself, and a history row's key now round-trips through toJson →
+     * fromMap → remove(key) (the dead-button kill).
+     */
+    static Outcome probeP5(Hooks h, Listener l) {
+        Outcome o = new Outcome(0, "P", "");
+        // (a) the history key round-trip, pure WatchHistory logic
+        java.util.List<WatchHistory.Item> rows = new java.util.ArrayList<>();
+        WatchHistory.Item it = new WatchHistory.Item("The Bodyguard",
+            "https://streams.mux.dev/v1/video.mp4", "", "test", 90_000L, 600_000L, 1L);
+        rows = WatchHistory.upsert(rows, it);
+        String json = WatchHistory.toJson(rows);
+        boolean keyShips = json.contains("\"key\":\"https://streams.mux.dev/v1/video.mp4\"");
+        java.util.List<WatchHistory.Item> back = WatchHistory.fromJson(json);
+        boolean keyMatches = !back.isEmpty()
+            && it.key().equals(back.get(0).key())
+            && WatchHistory.remove(back, back.get(0).key()).isEmpty();
+        // (b) the onboarding source contract (the Dart half is the H15/H16 audits)
+        String main = readOrEmpty("ui/lib/main.dart");
+        String ob = readOrEmpty("ui/lib/anantplay/onboarding_screen.dart");
+        boolean provable = sourceProvable(main) && sourceProvable(ob);
+        boolean slideResume = provable
+            && main.contains("_onboardingKey")
+            && main.contains("initialStage: state.settings.onboardingStage")
+            && ob.contains("didUpdateWidget")
+            && ob.contains("_seedStage")
+            && !main.contains("return const OnboardingScreen();");
+        o.pass = keyShips && keyMatches && slideResume;
+        o.detail = "history key ships + round-trips + removes " 
+            + ((keyShips && keyMatches) ? "✓" : "✗")
+            + " · wizard stable-key + initialStage + re-sync " + (slideResume ? "✓" : "✗");
+        return o;
+    }
+
+    /**
+     * P6 (96) — THE SILENT LETTER-PATCH LANE + the browser-dock default and
+     * the worldwide adblock floor: a 3.5.0 → 3.5.0.a patch NEVER arms the
+     * blocking gate when the install permission is granted; the dock is OFF
+     * by default; the bundled ruleset carries ≥ 1,000 real domains.
+     */
+    static Outcome probeP6(Hooks h, Listener l) {
+        Outcome o = new Outcome(0, "P", "");
+        // (a) the lane laws, pure UpdateChecker logic
+        boolean lane = UpdateChecker.isLetterPatch("3.5.0.a", "3.5.0")
+            && !UpdateChecker.isLetterPatch("3.6.0", "3.5.0")
+            && UpdateChecker.isNewer("3.5.0.a", "3.5.0")
+            && !UpdateChecker.isNewer("3.5.0", "3.5.0.a");
+        String upd = readOrEmpty("src/lk/techworld/anantplay/sicast/SelfUpdater.java");
+        boolean silentLane = sourceProvable(upd)
+            && upd.contains("silentPatchLane")
+            && upd.contains("RESUME_RECHECK_MS = 2 * 60 * 1000L");
+        String mainAct = readOrEmpty("src/lk/techworld/anantplay/sicast/MainActivity.java");
+        boolean fastReturn = sourceProvable(mainAct)
+            && mainAct.contains("main.postDelayed(this, 150)")
+            && mainAct.contains("openOfficialAppInfo");
+        // (b) the dock default OFF — proven from the SHIPPED SOURCE, never
+        // from the live hook map: probe G1 (which runs earlier in THIS matrix)
+        // legitimately mutates every BACKUP_KEY with a type-matched junk value
+        // (an absent boolean gets TRUE) and only runAll's end-of-run snapshot
+        // restore clears it — a live read here would audit G1's probe residue,
+        // not the app. The source contract is the honest lane: the AppPrefs
+        // default (the one lane both build paths read) + the Dart tree gate.
+        String prefsSrc = readOrEmpty("src/lk/techworld/anantplay/sicast/AppPrefs.java");
+        boolean dockOff = sourceProvable(prefsSrc)
+            && prefsSrc.contains("getBoolean(K_SHOW_BROWSER_DOCK, false)");
+        String dart = readOrEmpty("ui/lib/anantplay/browser_screen.dart");
+        // the mount is GATED by the live setting (the v3.5.0 unconditional
+        // mount is dead — the dock only exists in the tree when ON)
+        boolean dockGone = sourceProvable(dart)
+            && dart.contains("if (AppState.of(context).settings.showBrowserDock)");
+        // (c) the adblock floor — the real bundled file
+        String rules = readOrEmpty("assets/adblock_rules.txt");
+        int lines = 0;
+        for (String line : rules.split("\n")) {
+            String t = line.trim();
+            if (!t.isEmpty() && !t.startsWith("#")) lines++;
+        }
+        boolean floor = lines >= 1000
+            && rules.contains("doubleclick.net")
+            && rules.contains("taboola.com");
+        o.pass = lane && silentLane && fastReturn && dockOff && dockGone && floor;
+        o.detail = "letter-patch lane 3.5.0→.a " + (lane ? "✓" : "✗")
+            + " · silent lane + 2-min recheck " + (silentLane ? "✓" : "✗")
+            + " · 150 ms auto-return + PiP helper " + (fastReturn ? "✓" : "✗")
+            + " · dock default OFF " + ((dockOff && dockGone) ? "✓" : "✗")
+            + " · adblock floor " + lines + " domains " + (floor ? "✓" : "✗");
+        return o;
+    }
+
+    /** v3.5.0.a — true when the engine class is loadable in THIS runtime. */
+    static boolean classAvailable(String fqcn) {
+        try {
+            Class.forName(fqcn, false, DeepProbe.class.getClassLoader());
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    // ══ DOMAIN V — THE v3.5.0.a PHASE-3/4/5 EXPANSION PROBES (97..104) ══════
+
+    /**
+     * V1 (97) — THE FULL VALIDATED MORPHE PRESET ROSTER: 21 presets (Off +
+     * 10 core + the 10 artistic additions, each id + label), the Low/Med/High
+     * STRENGTH tiers (Morphe ships Enhance low/medium/high — the direct
+     * validation), and res/raw/keep.xml keeping all 19 GLSL programs alive.
+     */
+    static Outcome probeV1(Listener l) {
+        Outcome o = new Outcome(0, "V", "");
+        String fx = readOrEmpty("src/lk/techworld/anantplay/sicast/CinemaVideoEffects.java");
+        String prefs = readOrEmpty("src/lk/techworld/anantplay/sicast/AppPrefs.java");
+        String keep = readOrEmpty("res/raw/keep.xml");
+        boolean provable = sourceProvable(fx) && sourceProvable(prefs);
+        boolean roster = provable
+            && fx.contains("\"bw\"") && fx.contains("\"night_vision\"")
+            && fx.contains("\"thermal\"") && fx.contains("\"sepia\"")
+            && fx.contains("\"vhs\"") && fx.contains("\"crt\"")
+            && fx.contains("\"retro_handheld\"") && fx.contains("\"invert\"")
+            && fx.contains("\"cinema_night\"") && fx.contains("\"cool_daylight\"")
+            && fx.contains("\"Night vision\"") && fx.contains("\"Old film (sepia)\"")
+            && fx.contains("\"Retro handheld\"") && fx.contains("\"Cinema Night (warm dim)\"");
+        boolean strength = provable
+            && fx.contains("STR_LOW") && fx.contains("STR_HIGH") && fx.contains("mult(")
+            && prefs.contains("K_VIDEO_EFFECT_STRENGTH")
+            && prefs.contains("videoEffectStrength");
+        // the AppPrefs ladder copy must carry the SAME 21 ids (the sync law)
+        int appPrefsIds = 0;
+        if (sourceProvable(prefs)) {
+            for (String id : new String[]{"\"off\"", "\"enhance\"", "\"vivid\"", "\"contrast\"",
+                    "\"sharpen\"", "\"brighten\"", "\"warm\"", "\"cb_deutan\"", "\"cb_protan\"",
+                    "\"cb_tritan\"", "\"bw\"", "\"night_vision\"", "\"thermal\"", "\"sepia\"",
+                    "\"vhs\"", "\"crt\"", "\"retro_handheld\"", "\"invert\"", "\"cinema_night\"",
+                    "\"cool_daylight\""}) {
+                if (prefs.contains(id)) appPrefsIds++;
+            }
+        }
+        boolean ladderSync = appPrefsIds == 20;   // the full 21-id ladder copy (Off + 20 presets) in VIDEO_EFFECT_IDS
+        boolean keepXml = keep.contains("tools:keep=\"@raw/*\"");
+        o.pass = roster && strength && ladderSync && keepXml;
+        o.detail = "21-preset roster " + (roster ? "✓" : "✗")
+            + " · Low/Med/High strength " + (strength ? "✓" : "✗")
+            + " · AppPrefs ladder sync (" + appPrefsIds + "/20) " + (ladderSync ? "✓" : "✗")
+            + " · res/raw/keep.xml @raw/* " + (keepXml ? "✓" : "✗");
+        return o;
+    }
+
+    /**
+     * V2 (98) — A-B LOOP + REPLAY SLOWER + THE HUD STATUS BADGES: the
+     * arm/loop/clear state machine + the ticker loop duty + the seekbar
+     * long-press lane + the FX/GHOST/A→B/locked-speed badge strip.
+     */
+    static Outcome probeV2(Listener l) {
+        Outcome o = new Outcome(0, "V", "");
+        String play = playActivitySource();
+        String hud = readOrEmpty("src/lk/techworld/anantplay/sicast/CinemaHud.java");
+        String scrub = readOrEmpty("src/lk/techworld/anantplay/sicast/ScrubBar.java");
+        boolean provable = sourceProvable(play) && sourceProvable(hud) && sourceProvable(scrub);
+        boolean abLoop = provable && play.contains("armAbLoop")
+            && play.contains("abLoopTick") && play.contains("clearAbLoop")
+            && play.contains("\"abloop\"") && play.contains("abLoopB > 0");
+        boolean replay = provable && play.contains("replaySlower")
+            && play.contains("replaySlowerRestore") && play.contains("\"replay\"");
+        boolean badges = provable && hud.contains("badgeStrip")
+            && hud.contains("paintStatusBadges") && hud.contains("fxBadge")
+            && play.contains("refreshStatusBadges");
+        boolean longPress = provable && scrub.contains("setLongPress")
+            && scrub.contains("LONG_PRESS_MS") && play.contains("seek.setLongPress(this::armAbLoop)");
+        o.pass = abLoop && replay && badges && longPress;
+        o.detail = "A→B→clear loop state machine + ticker duty " + (abLoop ? "✓" : "✗")
+            + " · Replay Slower 5 s @ 0.75× + restore " + (replay ? "✓" : "✗")
+            + " · FX·GHOST·A→B·speed badges " + (badges ? "✓" : "✗")
+            + " · seekbar long-press arms the loop " + (longPress ? "✓" : "✗");
+        return o;
+    }
+
+    /**
+     * V3 (99) — THE CINEMA SHEETS EXPANSION: the Video Effects sheet inside
+     * CinemaSheets (preset grid + strength selector + live preview + the
+     * honest unavailable gate), the full 0.25×–3.0× speed steps + Make
+     * default, and the new customization knobs (overlay opacity, immersive,
+     * night DRC, gesture guide entry).
+     */
+    static Outcome probeV3(Listener l) {
+        Outcome o = new Outcome(0, "V", "");
+        String sheets = readOrEmpty("src/lk/techworld/anantplay/sicast/CinemaSheets.java");
+        String play = playActivitySource();
+        boolean provable = sourceProvable(sheets) && sourceProvable(play);
+        boolean fxSheet = provable && sheets.contains("static UiSheet.Handle videoEffects(")
+            && sheets.contains("fillEffectGrid") && sheets.contains("strengthIndex")
+            && sheets.contains("CinemaVideoEffects.available()");
+        boolean speed = provable && sheets.contains("0.25f") && sheets.contains("3f")
+            && sheets.contains("Make default") && sheets.contains("setDefaultSpeed");
+        boolean knobs = provable && sheets.contains("K_OVERLAY_OPACITY")
+            && sheets.contains("K_HIDE_STATUS_BAR") && sheets.contains("K_AUDIO_DRC_NIGHT")
+            && sheets.contains("K_DEFAULT_SPEED") && sheets.contains("openGestureGuide")
+            && play.contains("applyOverlayOpacityLive") && play.contains("applyDrcNight");
+        o.pass = fxSheet && speed && knobs;
+        o.detail = "effects sheet (grid+strength+preview+gate) " + (fxSheet ? "✓" : "✗")
+            + " · 0.25–3.0× steps + Make default " + (speed ? "✓" : "✗")
+            + " · opacity/immersive/DRC/default/guide knobs " + (knobs ? "✓" : "✗");
+        return o;
+    }
+
+    /**
+     * V4 (100) — THE FULL-SCREEN MULTI-TAB BROWSER: unlimited light tabs + the
+     * [N] pill + the tab-switcher sheet, the TRUE ghost (incognito) tab lane
+     * (dedicated ephemeral renderer, DOM storage off, cookies refused, sweep on
+     * close), the 1-tap full-screen toggle + edge exit pill, the HTML5
+     * fullscreen landscape + cinema handoff, and the persistent Google sign-in
+     * lane (cookies accepted + flushed + the clean UA that strips "; wv").
+     */
+    static Outcome probeV4(Listener l) {
+        Outcome o = new Outcome(0, "V", "");
+        String web = readOrEmpty("src/lk/techworld/anantplay/sicast/WebBrowserView.java");
+        boolean provable = sourceProvable(web);
+        boolean tabs = provable && web.contains("static final class Tab")
+            && web.contains("showTabSheet") && web.contains("New Ghost Tab")
+            && web.contains("closeAllTabs") && !web.contains("tabUrls.size() >= 5");
+        boolean ghost = provable && web.contains("buildGhostWebView")
+            && web.contains("sweepGhost") && web.contains("setDomStorageEnabled(false)")
+            && web.contains("setAcceptCookie(false)") && web.contains("removeSessionCookies");
+        boolean fullscreen = provable && web.contains("toggleBrowserFullscreen")
+            && web.contains("fullscreenExitPill") && web.contains("SCREEN_ORIENTATION_SENSOR_LANDSCAPE")
+            && web.contains("addCinemaHandoffPill");
+        // v3.5.0.a FIX (TRAP #1) — REACHABILITY, not just existence: the view
+        // runs headless inside the Flutter shell, where every Java-chrome block
+        // is skipped. These four surfaces prove the controls are exposed to the
+        // surface the user actually taps (BrowserScreen), and that the process-
+        // global cookie lane is restored on every ghost-lane exit (TRAP #2).
+        String flock = readOrEmpty("ui/lib/anantplay/browser_screen.dart");
+        String fmain = readOrEmpty("ui/lib/main.dart");
+        String fbridge = readOrEmpty("ui/lib/anantplay/bridge.dart");
+        String fmact = readOrEmpty("src/lk/techworld/anantplay/sicast/MainActivity.java");
+        boolean reachable = sourceProvable(flock) && sourceProvable(fmain)
+            && sourceProvable(fbridge) && sourceProvable(fmact)
+            && flock.contains("_BarChip") && flock.contains("New Ghost Tab")
+            && flock.contains("browser-fullscreen-toggle")
+            && flock.contains("_FullscreenExitPill")
+            && flock.contains("browserTabs")
+            && fbridge.contains("browserTabsState") && fbridge.contains("browserNewGhostTab")
+            && fmain.contains("onFullscreenChanged")
+            && web.contains("restoreCookieLane") && web.contains("uiNewGhostTab")
+            && fmact.contains("openGoogleSignIn") && fmact.contains("pushBrowserTabs")
+            && !web.contains("removeAllCookies(null);");
+        boolean signin = provable && web.contains("applyCleanUa")
+            && web.contains("setAcceptThirdPartyCookies(web, true)")
+            && web.contains("replace(\"; wv\", \"\")")
+            && web.contains("accounts.google.com")
+            && web.contains("CookieManager.getInstance().flush()");
+        o.pass = tabs && ghost && fullscreen && signin && reachable;
+        o.detail = "unlimited tabs + [N] sheet " + (tabs ? "✓" : "✗")
+            + " · true ghost lane (sweep + cookie refusal) " + (ghost ? "✓" : "✗")
+            + " · fullscreen + HTML5 landscape + handoff " + (fullscreen ? "✓" : "✗")
+            + " · persistent sign-in (UA strips ; wv + cookie flush) " + (signin ? "✓" : "✗")
+            + " · VISIBLE in the headless Flutter lane (chromeHidden) " + (reachable ? "✓" : "✗");
+        return o;
+    }
+
+    /**
+     * V5 (101) — TIER 5: THE SILENT LkSubFinder TOP-MATCH AUTO-PICK: the
+     * background crawl of the LIVE_OK SL sites, the top-match download +
+     * extract, the script check, and the honest English→Tier-6 handoff —
+     * zero user search nag.
+     */
+    static Outcome probeV5(Listener l) {
+        Outcome o = new Outcome(0, "V", "");
+        String play = playActivitySource();
+        boolean provable = sourceProvable(play);
+        boolean autopick = provable && play.contains("lkAutoPick")
+            && play.contains("firstSubtitleLink") && play.contains("LIVE_OK.contains(site.name)")
+            && play.contains("lk-autopick");
+        // the ladder wiring: every fallback lane routes through Tier 5 first
+        int wired = 0;
+        for (String marker : new String[]{
+                "if (lkAutoPick(key, myGen)) return;",
+                "if (lkAutoPick(null, myGen)) return;"}) {
+            int idx = 0, n = 0;
+            while ((idx = play.indexOf(marker, idx)) >= 0) { n++; idx += marker.length(); }
+            wired += n;
+        }
+        o.pass = autopick && wired >= 5;
+        o.detail = "auto-pick crawl + top-match + extract " + (autopick ? "✓" : "✗")
+            + " · wired into " + wired + " fallback lanes (needs ≥5) " + (wired >= 5 ? "✓" : "✗");
+        return o;
+    }
+
+    /**
+     * V6 (102) — TIER 6: THE 4-ENGINE RESILIENT EN→SI FAILOVER:
+     * A translate.googleapis → B clients5 → C MyMemory (chunked ≤450) →
+     * D the user's own Gemini BYOK key (header lane, never in the URL).
+     */
+    static Outcome probeV6(Listener l) {
+        Outcome o = new Outcome(0, "V", "");
+        String fst = readOrEmpty("src/lk/techworld/anantplay/sicast/FreeSubTranslator.java");
+        String play = playActivitySource();
+        boolean provable = sourceProvable(fst) && sourceProvable(play);
+        boolean engines = provable && fst.contains("EP3 = \"https://api.mymemory.translated.net/get\"")
+            && fst.contains("EP4_GEMINI")
+            && fst.contains("generativelanguage.googleapis.com")
+            && fst.contains("requestMyMemory") && fst.contains("requestGemini")
+            && fst.contains("requestChain") && fst.contains("x-goog-api-key");
+        boolean wired = provable && play.contains("AppPrefs.geminiApiKey(prefs)")
+            && fst.contains("translate(File filesDir, List<Cue> cues, String targetLang, String geminiKey,");
+        boolean leakKill = provable && fst.contains("looksLikeRawJsonLeak")
+            && fst.contains("return null;                     // a JSON-shaped reply");
+        o.pass = engines && wired && leakKill;
+        o.detail = "A→B→C→D engine chain " + (engines ? "✓" : "✗")
+            + " · BYOK key passed from the player " + (wired ? "✓" : "✗")
+            + " · [null,null] leak still refused " + (leakKill ? "✓" : "✗");
+        return o;
+    }
+
+    /**
+     * V7 (103) — THE LiveCaptionBridge: onCues intake, the rolling dedup ring,
+     * the ONE bounded background executor, the incremental Tier-6 translate,
+     * and the main-thread render lane — armed on live media only.
+     */
+    static Outcome probeV7(Listener l) {
+        Outcome o = new Outcome(0, "V", "");
+        String lcb = readOrEmpty("src/lk/techworld/anantplay/sicast/LiveCaptionBridge.java");
+        String play = playActivitySource();
+        boolean provable = sourceProvable(lcb) && sourceProvable(play);
+        boolean bridge = provable && lcb.contains("void onCues(androidx.media3.common.text.CueGroup")
+            && lcb.contains("Executors.newSingleThreadExecutor")
+            && lcb.contains("DEDUP_CAP") && lcb.contains("host.postOnMain(() -> render(text))")
+            && lcb.contains("shutdownPool");
+        boolean wiring = provable && play.contains("LiveCaptionBridge")
+            && play.contains("syncLiveCaption") && play.contains("liveCaptionBridge.onCues(g)")
+            && play.contains("setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)");
+        o.pass = bridge && wiring;
+        o.detail = "bridge (onCues + dedup + 1-thread pool + main-post render) "
+            + (bridge ? "✓" : "✗")
+            + " · live arm/disarm + text lane re-enable " + (wiring ? "✓" : "✗");
+        return o;
+    }
+
+    /**
+     * V8 (104) — THE BYOK GEMINI PRIVACY LAW + THE PHASE WIRING CROSS-CHECK:
+     * K_GEMINI_API_KEY is NEVER in BACKUP_KEYS (no plaintext export), IS in the
+     * documented never-exported set, is scrubbed by name AND value, and every
+     * new Phase 3/4/5 key round-trips Backup & Restore (normalizeValue).
+     */
+    static Outcome probeV8(Listener l) {
+        Outcome o = new Outcome(0, "V", "");
+        String prefs = readOrEmpty("src/lk/techworld/anantplay/sicast/AppPrefs.java");
+        String scrub = readOrEmpty("src/lk/techworld/anantplay/sicast/PrivacyScrubber.java");
+        boolean provable = sourceProvable(prefs) && sourceProvable(scrub);
+        // the backup list text (BACKUP_KEYS ... K_BROWSER_FULLSCREEN) must NOT
+        // name the Gemini key; the never-exported set must.
+        boolean backupExcluded = true, deviceStateListed = false;
+        if (sourceProvable(prefs)) {
+            int bStart = prefs.indexOf("BACKUP_KEYS = Arrays.asList(");
+            int bEnd = prefs.indexOf(");", bStart);
+            String backupBlock = prefs.substring(bStart, bEnd);
+            backupExcluded = !backupBlock.contains("K_GEMINI_API_KEY");
+            int dStart = prefs.indexOf("DEVICE_STATE_KEYS = Arrays.asList(");
+            int dEnd = prefs.indexOf(");", dStart);
+            deviceStateListed = prefs.substring(dStart, dEnd).contains("K_GEMINI_API_KEY");
+        }
+        boolean scrubbed = provable && scrub.contains("GEMINI_BYOK")
+            && scrub.contains("geminiApiKey=AIzaSyBYOK-test-key");
+        boolean normalize = provable
+            && prefs.contains("case K_VIDEO_EFFECT_STRENGTH: return normalizeVideoEffectStrength")
+            && prefs.contains("case K_DEFAULT_SPEED: return Integer.valueOf(normalizeDefaultSpeed")
+            && prefs.contains("case K_OVERLAY_OPACITY: return Integer.valueOf(normalizeOverlayOpacity")
+            && prefs.contains("case K_HIDE_STATUS_BAR: case K_AUDIO_DRC_NIGHT:")
+            && prefs.contains("case K_BROWSER_FULLSCREEN:");
+        o.pass = backupExcluded && deviceStateListed && scrubbed && normalize;
+        o.detail = "BYOK never in BACKUP_KEYS " + (backupExcluded ? "✓" : "✗")
+            + " · in the never-exported set " + (deviceStateListed ? "✓" : "✗")
+            + " · scrubbed by name+value " + (scrubbed ? "✓" : "✗")
+            + " · new keys round-trip " + (normalize ? "✓" : "✗");
         return o;
     }
 

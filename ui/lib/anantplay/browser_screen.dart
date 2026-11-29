@@ -67,9 +67,14 @@ const List<IndexPreset> kBuiltInIndexPresets = [
 const String _kHubCustomKey = 'sourcesHubCustom';
 
 class BrowserScreen extends StatefulWidget {
-  const BrowserScreen({super.key, this.initialUrl});
+  const BrowserScreen({super.key, this.initialUrl, this.onFullscreenChanged});
 
   final String? initialUrl;
+
+  /// v3.5.0.a FIX (TRAP #1c) — THE SHELL FULL-SCREEN HOOK: ShellRootState folds
+  /// its floating bottom navigation (and the page's bottom padding) while the
+  /// Browser tab is in true full-screen, so the page really owns the viewport.
+  final ValueChanged<bool>? onFullscreenChanged;
 
   @override
   State<BrowserScreen> createState() => _BrowserScreenState();
@@ -98,6 +103,17 @@ class _BrowserScreenState extends State<BrowserScreen> {
   /// the platform view + the playable url/title/kind/adFree flag. The native
   /// side clears it on navigation ('video-clear') and on sniff clears.
   Map<dynamic, dynamic>? _videoPlay;
+
+  // ══ v3.5.0.a FIX (TRAP #1) — THE VISIBLE BROWSER CHROME ═══════════════════
+  // ROOT CAUSE (shipped defect): WebBrowserView runs headless inside this
+  // screen, and its own [N] tab pill / tab sheet / full-screen pill were all
+  // built inside `if (!headless)` blocks — i.e. never. Every Phase-4 control
+  // existed natively and was UNREACHABLE. Those controls now live HERE, on the
+  // Flutter surface the user actually sees, driven through anantplay/browser.
+  BrowserTabState _tabs = const BrowserTabState.empty();
+  /// The K_BROWSER_FULLSCREEN mirror. `null` = not seeded yet (the live native
+  /// tab-state push is the authority; didChangeDependencies seeds the pref).
+  bool? _fsPref;
 
   @override
   void initState() {
@@ -145,11 +161,23 @@ class _BrowserScreenState extends State<BrowserScreen> {
         } on FormatException {
           debugPrint('video-detected payload parse failed');
         }
+      } else if (m['t'] == 'browserTabs') {
+        // v3.5.0.a FIX (TRAP #1) — the native view's live tab model (the [N]
+        // count, the ghost lane and the full-screen state are ALWAYS truthful).
+        final st = BrowserTabState.decode(m['url'] as String?);
+        setState(() {
+          _tabs = st;
+          _fsPref = st.fullscreen;
+        });
+        widget.onFullscreenChanged?.call(st.fullscreen);
       } else if (m['t'] == 'video-clear') {
         // v3.4.6.m — the page navigated away from the video element.
         setState(() => _videoPlay = null);
       }
     });
+    // v3.5.0.a FIX (TRAP #1) — reconcile the tab model once the PlatformView
+    // exists (the native push covers every later change).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reconcileTabs());
     if (widget.initialUrl != null && widget.initialUrl!.isNotEmpty) {
       // Hand the URL to the native view once it is attached.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -158,9 +186,17 @@ class _BrowserScreenState extends State<BrowserScreen> {
     }
   }
 
+  /// The effective full-screen state: the live native push wins, else the
+  /// persisted K_BROWSER_FULLSCREEN mirror, else off.
+  bool get _fullscreen => _fsPref ?? false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // v3.5.0.a FIX (TRAP #1c) — seed the full-screen mirror from the REAL pref
+    // (Settings → Browser & Privacy → Full-screen browser) so a toggle made in
+    // Settings is honoured before the first native push lands.
+    _fsPref ??= AppState.of(context).settings.browserFullscreen;
     if (!_dockSeeded) {
       _dockSeeded = true;
       // v3.5.0 — the K_SHOW_BROWSER_DOCK seed (default OFF).
@@ -211,11 +247,27 @@ class _BrowserScreenState extends State<BrowserScreen> {
     return Scaffold(
       backgroundColor: scheme.surface,
       body: SafeArea(
-        bottom: false,
+        // v3.5.0.a FIX (TRAP #1c) — TRUE FULL-SCREEN: while K_BROWSER_FULLSCREEN
+        // is on, the browser bar AND the Flutter bottom navigation are folded
+        // so the page owns the whole viewport; the crisp translucent exit pill
+        // (rendered inside the Stack below) is the only chrome left.
+        bottom: _fullscreen,
+        top: !_fullscreen,
         child: Column(
           children: [
             // ── v3.4.6.i — THE BROWSER BAR (1-tap Sources Hub + Home) ──────
-            _BrowserBar(onHome: _home, onHub: _openHub),
+            if (!_fullscreen) ...[
+            _BrowserBar(
+              onHome: _home,
+              onHub: _openHub,
+              tabCount: _tabs.count,
+              ghost: _tabs.ghost,
+              fullscreen: _fullscreen,
+              onTabs: _showTabs,
+              onNewGhost: _newGhostTab,
+              onToggleFullscreen: () => _setFullscreen(!_fullscreen),
+            ),
+            ],
             // ── THE NATIVE WEBVIEW (the hardened WebBrowserView) ───────────
             // dart:io Platform (the HOST, not the framework target): the real
             // Android app embeds the platform view; the widget-test host renders
@@ -264,27 +316,47 @@ class _BrowserScreenState extends State<BrowserScreen> {
                         ),
                       ),
                       // ── THE FLOATING LIQUID-GLASS CAPTURE DOCK ──────────
-                      Positioned(
-                        left: 16,
-                        right: 16,
-                        bottom: MediaQuery.paddingOf(context).bottom + 10,
-                        child: _CaptureDock(
-                          hits: _hits,
-                          open: _dockOpen,
-                          yt: _yt,
-                          onToggle: () =>
-                              setState(() => _dockOpen = !_dockOpen),
-                          onPlay: _playSniffed,
-                          onPlayAdFree: _playAdFree,
-                          onTranslate: () {
-                            // v3.4.6.g — the NewZone Translator Automation lane: the
-                            // dock opens tools.newzone.top in the same native view —
-                            // grab or translate subtitles in 1–2 taps.
-                            AnantPlay.instance
-                                .openNativeWeb('https://tools.newzone.top');
-                          },
+                      // v3.5.0.a — THE "STILL VISIBLE" KILL (video_3 04:40/07:06):
+                      // the dock used to mount UNCONDITIONALLY (the setting only
+                      // chose collapsed-vs-expanded, so the collapsed teaser bar
+                      // "⚡ Open a cinema site — sniffed streams…" stayed on
+                      // screen with K_SHOW_BROWSER_DOCK=false). It is now out of
+                      // the tree entirely until the user turns "Show stream &
+                      // translator dock" on in Settings → Browser & Privacy.
+                      if (AppState.of(context).settings.showBrowserDock)
+                        Positioned(
+                          left: 16,
+                          right: 16,
+                          bottom: MediaQuery.paddingOf(context).bottom + 10,
+                          child: _CaptureDock(
+                            hits: _hits,
+                            open: _dockOpen,
+                            yt: _yt,
+                            onToggle: () =>
+                                setState(() => _dockOpen = !_dockOpen),
+                            onPlay: _playSniffed,
+                            onPlayAdFree: _playAdFree,
+                            onTranslate: () {
+                              // v3.4.6.g — the NewZone Translator Automation lane: the
+                              // dock opens tools.newzone.top in the same native view —
+                              // grab or translate subtitles in 1–2 taps.
+                              AnantPlay.instance
+                                  .openNativeWeb('https://tools.newzone.top');
+                            },
+                          ),
                         ),
-                      ),
+                      // ── v3.5.0.a FIX (TRAP #1c) — THE FULL-SCREEN EXIT PILL ─
+                      // The headless native view never builds its Java pill,
+                      // so the ONLY reachable exit is this crisp translucent
+                      // capsule: one tap restores the chrome + the bottom bar.
+                      if (_fullscreen)
+                        Positioned(
+                          top: MediaQuery.paddingOf(context).top + 10,
+                          right: 10,
+                          child: _FullscreenExitPill(
+                            onTap: () => _setFullscreen(false),
+                          ),
+                        ),
                       // ── v3.4.6.m — THE FLOATING CIRCULAR VIDEO ▶ BUTTON ──
                       // The LAST child of the Stack (above the dock): a 52 dp
                       // Liquid-Glass play FAB anchored at the detected video
@@ -304,6 +376,69 @@ class _BrowserScreenState extends State<BrowserScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  // ── v3.5.0.a FIX (TRAP #1) — the browser-control actions ─────────────────
+
+  /// Pull the truth on mount when the native push has not landed yet.
+  Future<void> _reconcileTabs() async {
+    try {
+      final st = await AnantPlay.instance.browserTabsState();
+      if (!mounted) return;
+      setState(() {
+        _tabs = st;
+        _fsPref = st.fullscreen;
+      });
+      widget.onFullscreenChanged?.call(st.fullscreen);
+    } catch (_) {
+      // a chrome pull must never kill the tab (the push keeps it alive)
+    }
+  }
+
+  void _newGhostTab() => AnantPlay.instance.browserNewGhostTab();
+  void _newTab() => AnantPlay.instance.browserNewTab();
+
+  Future<void> _setFullscreen(bool on) async {
+    setState(() => _fsPref = on);       // instant: the shell folds at once
+    widget.onFullscreenChanged?.call(on);
+    try {
+      await AnantPlay.instance.setBrowserFullscreen(on);
+    } catch (_) {
+      // the native flag is best-effort; the Flutter state is authoritative UI
+    }
+  }
+
+  /// THE TAB SWITCHER (+ New Tab · + New Ghost Tab · switch · close · close all)
+  /// — the same contract as the dead native sheet, now on the visible surface.
+  void _showTabs() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => _TabSwitcherSheet(
+        state: _tabs,
+        onNewTab: () {
+          Navigator.of(context).pop();
+          _newTab();
+        },
+        onNewGhost: () {
+          Navigator.of(context).pop();
+          _newGhostTab();
+        },
+        onSwitch: (i) {
+          Navigator.of(context).pop();
+          AnantPlay.instance.browserSwitchTab(i);
+        },
+        onClose: (i) => AnantPlay.instance.browserCloseTab(i),
+        onCloseAll: () {
+          Navigator.of(context).pop();
+          AnantPlay.instance.browserCloseAllTabs();
+        },
       ),
     );
   }
@@ -370,10 +505,29 @@ class _BrowserScreenState extends State<BrowserScreen> {
 /// v3.4.6.i — the compact glass browser bar: Home on the left, the Sources &
 /// Speed Dial Hub pill in ONE tap, and the ad-block chip on the right.
 class _BrowserBar extends StatelessWidget {
-  const _BrowserBar({required this.onHome, required this.onHub});
+  const _BrowserBar({
+    required this.onHome,
+    required this.onHub,
+    required this.tabCount,
+    required this.ghost,
+    required this.fullscreen,
+    required this.onTabs,
+    required this.onNewGhost,
+    required this.onToggleFullscreen,
+  });
 
   final VoidCallback onHome;
   final VoidCallback onHub;
+
+  // ── v3.5.0.a FIX (TRAP #1) — THE ALWAYS-VISIBLE BROWSER CONTROLS ─────────
+  // The [N] pill, the 1-tap ghost tab and the 1-tap full-screen toggle are
+  // FIRST-CLASS members of the bar the user sees on every browser session.
+  final int tabCount;
+  final bool ghost;
+  final bool fullscreen;
+  final VoidCallback onTabs;
+  final VoidCallback onNewGhost;
+  final VoidCallback onToggleFullscreen;
 
   @override
   Widget build(BuildContext context) {
@@ -427,6 +581,42 @@ class _BrowserBar extends StatelessWidget {
                   ),
                 ),
               ),
+              // ── v3.5.0.a — THE [N] TAB PILL (opens the tab switcher) ──────
+              _BarChip(
+                key: const ValueKey('browser-tab-pill'),
+                tooltip: 'Tabs ($tabCount)',
+                icon: mi.Icons.apps_rounded,
+                // the count is ALWAYS on screen: "N" plus a GHOST marker while
+                // the ephemeral lane owns the browser
+                label: '[$tabCount]${ghost ? ' · GHOST' : ''}',
+                accent: ghost,
+                onTap: onTabs,
+              ),
+              const SizedBox(width: 6),
+              // ── v3.5.0.a — 1-TAP NEW GHOST TAB ──────────────────────────
+              _BarChip(
+                key: const ValueKey('browser-new-ghost'),
+                tooltip: 'New Ghost Tab (never keeps history)',
+                icon: mi.Icons.lock_outline_rounded,
+                label: '',
+                accent: false,
+                onTap: onNewGhost,
+              ),
+              const SizedBox(width: 6),
+              // ── v3.5.0.a — 1-TAP FULL-SCREEN (K_BROWSER_FULLSCREEN) ──────
+              _BarChip(
+                key: const ValueKey('browser-fullscreen-toggle'),
+                tooltip: fullscreen
+                    ? 'Exit full-screen'
+                    : 'Full-screen (page fills the display)',
+                icon: fullscreen
+                    ? mi.Icons.fullscreen_exit_rounded
+                    : mi.Icons.fullscreen_rounded,
+                label: '',
+                accent: fullscreen,
+                onTap: onToggleFullscreen,
+              ),
+              const SizedBox(width: 6),
               // v3.4.6.i — the live shield chip: the user's exact screenshots
               // carry `Ad block: On` beside the index feeds; ours reflects the
               // REAL mirror value (toggling in Settings flips it live).
@@ -1555,6 +1745,259 @@ class _VideoPlayFabState extends State<_VideoPlayFab>
                   size: 26, color: scheme.primary),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// v3.5.0.a FIX (TRAP #1) — A COMPACT GLASS ACTION CHIP for the browser bar
+/// (icon + optional 11 dp label). One shape for the [N] pill, the ghost-tab
+/// switch and the full-screen toggle, so the bar never re-flows between them.
+class _BarChip extends StatelessWidget {
+  const _BarChip({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final String label;
+  final bool accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fg = accent ? scheme.onPrimaryContainer : scheme.onSurface;
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(
+              horizontal: label.isEmpty ? 8 : 9, vertical: 7),
+          decoration: BoxDecoration(
+            color: accent
+                ? scheme.primaryContainer
+                : scheme.primaryContainer.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: fg),
+              if (label.isNotEmpty) ...[
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: fg,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// v3.5.0.a FIX (TRAP #1c) — THE TRANSLUCENT FULL-SCREEN EXIT PILL. The
+/// headless native view never builds its Java pill, so this capsule is the one
+/// reachable exit back to the chrome + the bottom navigation.
+class _FullscreenExitPill extends StatelessWidget {
+  const _FullscreenExitPill({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.42),
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              Icon(mi.Icons.fullscreen_exit_rounded,
+                  size: 16, color: Color(0xCCFFFFFF)),
+              SizedBox(width: 5),
+              Text(
+                'Exit',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xCCFFFFFF),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// v3.5.0.a FIX (TRAP #1) — THE TAB SWITCHER SHEET. Mirrors the native
+/// showTabSheet contract exactly (+ New Tab · + New Ghost Tab · per-tab
+/// switch/close · close all) on the surface the user can actually see.
+class _TabSwitcherSheet extends StatelessWidget {
+  const _TabSwitcherSheet({
+    required this.state,
+    required this.onNewTab,
+    required this.onNewGhost,
+    required this.onSwitch,
+    required this.onClose,
+    required this.onCloseAll,
+  });
+
+  final BrowserTabState state;
+  final VoidCallback onNewTab;
+  final VoidCallback onNewGhost;
+  final ValueChanged<int> onSwitch;
+  final ValueChanged<int> onClose;
+  final VoidCallback onCloseAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Tabs · unlimited · ghost isolation',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    key: const ValueKey('tab-sheet-new'),
+                    onPressed: onNewTab,
+                    icon: Icon(mi.Icons.add_rounded,
+                        size: 18, color: scheme.primary),
+                    label: const Text('+ New Tab',
+                        style: TextStyle(fontSize: 13)),
+                  ),
+                ),
+                Expanded(
+                  child: TextButton.icon(
+                    key: const ValueKey('tab-sheet-new-ghost'),
+                    onPressed: onNewGhost,
+                    icon: Icon(mi.Icons.lock_outline_rounded,
+                        size: 18, color: scheme.primary),
+                    label: const Text('+ New Ghost Tab',
+                        style: TextStyle(fontSize: 13)),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 10),
+            if (state.tabs.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                child: Text(
+                  'No tabs yet — open one above.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontSize: 12.5, color: scheme.onSurfaceVariant),
+                ),
+              ),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: state.tabs.length,
+                itemBuilder: (context, i) {
+                  final t = state.tabs[i];
+                  final active = i == state.active;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    decoration: BoxDecoration(
+                      color: active
+                          ? scheme.primaryContainer.withValues(alpha: 0.6)
+                          : scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => onSwitch(i),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+                        child: Row(
+                          children: [
+                            Icon(
+                              t.ghost
+                                  ? mi.Icons.lock_outline_rounded
+                                  : mi.Icons.public_rounded,
+                              size: 17,
+                              color: active
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${t.ghost ? 'Ghost · ' : ''}${t.label}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight:
+                                      active ? FontWeight.w700 : FontWeight.w500,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Close tab',
+                              icon: Icon(mi.Icons.close_rounded,
+                                  size: 17, color: scheme.onSurfaceVariant),
+                              onPressed: () => onClose(i),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            TextButton.icon(
+              key: const ValueKey('tab-sheet-close-all'),
+              onPressed: onCloseAll,
+              icon: Icon(mi.Icons.delete_sweep_rounded,
+                  size: 18, color: scheme.error),
+              label: Text(
+                'Close all tabs',
+                style: TextStyle(fontSize: 13, color: scheme.error),
+              ),
+            ),
+          ],
         ),
       ),
     );

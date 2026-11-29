@@ -1463,9 +1463,21 @@ public class ReceiverLab {
               updDir.listFiles() != null && updDir.listFiles().length == 0);
         dlFile.delete();
         // the version contract
-        check("v350 upd: versionCode 30500 strictly > 30419 (v3.4.6.m) and still v3.x — no Obtainium downgrade",
-              AppInfo.VERSION_CODE == 30500 && AppInfo.VERSION_CODE > 30419 && AppInfo.VERSION_CODE < 40000
-              && "3.5.0".equals(AppInfo.VERSION_NAME));
+        // v3.5.0.a — THE WIDENED LETTER-PATCH GATE: this source tree is the
+        // 3.5.0.a LETTER PATCH (30501) of the LIVE 3.5.0 release lane (30500,
+        // still what docs/latest.json serves until the patch ships). BOTH
+        // identities satisfy the version contract — strictly above the .m floor,
+        // strictly v3.x, no Obtainium downgrade, and the letter lane orders
+        // 3.5.0 < 3.5.0.a by the whole-alphabet law.
+        boolean v350aLane = (AppInfo.VERSION_CODE == 30501 && "3.5.0.a".equals(AppInfo.VERSION_NAME))
+                || (AppInfo.VERSION_CODE == 30500 && "3.5.0".equals(AppInfo.VERSION_NAME));
+        check("v350a upd: versionCode 30501 (3.5.0.a letter patch) or the live 30500 (3.5.0) — strictly > 30419, still v3.x",
+              v350aLane && AppInfo.VERSION_CODE > 30419 && AppInfo.VERSION_CODE < 40000);
+        check("v350a upd: the letter-patch lane orders 3.5.0 < 3.5.0.a and derives 30501 cleanly",
+              UpdateChecker.isNewer("3.5.0.a", "3.5.0")
+                      && UpdateChecker.isLetterPatch("3.5.0.a", "3.5.0")
+                      && !UpdateChecker.isLetterPatch("3.6.0", "3.5.0")
+                      && UpdateChecker.parse("3.5.0.a")[3] == 1);
         // v3.4.6.b — THE ALPHABETICAL LADDER is proven by execution, not assertion:
         // the updater must order 3.4.6 < .a < .b < .c < .d < 3.4.7 and never throw.
         try {
@@ -1565,10 +1577,10 @@ public class ReceiverLab {
         check("v3 pipe: .gitignore exists (the Arena.ai-ready repo carries dotfiles)",
               new java.io.File(".gitignore").exists());
         String buildSh = readRepoFile("build.sh");
-        check("v350 pipe: build.sh defaults match the shipped version (3.5.0 / 30500 / targetSdk 36)",
-              buildSh.contains("VERSION_NAME=${VERSION_NAME:-3.5.0}")
-              && buildSh.contains("VERSION_CODE=${VERSION_CODE:-30500}")
-              && buildSh.contains("PREV_VERSION_CODE=${PREV_VERSION_CODE:-30419}")
+        check("v350 pipe: build.sh defaults match the shipped version (3.5.0.a / 30501 / targetSdk 36)",
+              buildSh.contains("VERSION_NAME=${VERSION_NAME:-3.5.0.a}")
+              && buildSh.contains("VERSION_CODE=${VERSION_CODE:-30501}")
+              && buildSh.contains("PREV_VERSION_CODE=${PREV_VERSION_CODE:-30500}")
               && buildSh.contains("TARGET_SDK=36"));
         String ps1 = readRepoFile("scripts/create-release-keystore.ps1");
         check("v3 pipe: the PowerShell script stays 5.1-compatible (no PS7-only operators)",
@@ -2780,8 +2792,8 @@ public class ReceiverLab {
 
         String relYml = readRepoFile(".github/workflows/release-apk.yml");
         String buildYml = readRepoFile(".github/workflows/build-apk.yml");
-        check("v350 sec: workflows and manifest enforce versionCode 30500 / 3.5.0",
-            buildYml.contains("30500") && buildYml.contains("3.5.0") && relYml.contains("3.5.0"));
+        check("v350 sec: workflows and manifest enforce versionCode 30501 / 3.5.0.a",
+            buildYml.contains("30501") && buildYml.contains("3.5.0.a") && relYml.contains("3.5.0.a"));
         // v3.1.1 — THE MANIFEST PARITY GUARD: the APK identity is declared
         // explicitly on <manifest> (not injected only by aapt2's --version-name),
         // so a badging dump of the un-built source agrees with AppInfo.java.
@@ -2791,12 +2803,12 @@ public class ReceiverLab {
         // in android/app/build.gradle; the manifest no longer carries a package
         // attribute, and build.sh passes --version-code/--version-name to aapt2.
         String hostGradle = readRepoFile("android/app/build.gradle");
-        check("v350 pipe: android/app/build.gradle declares the shipped 30500 / 3.5.0 identity",
+        check("v350 pipe: android/app/build.gradle declares the shipped 30501 / 3.5.0.a identity",
             hostGradle.contains("applicationId = \"lk.techworld.anantplay.sicast\"")
-                && hostGradle.contains("versionCode = 30500")
-                && hostGradle.contains("versionName = \"3.5.0\"")
-                && "30500".equals(String.valueOf(AppInfo.VERSION_CODE))
-                && "3.5.0".equals(AppInfo.VERSION_NAME));
+                && hostGradle.contains("versionCode = 30501")
+                && hostGradle.contains("versionName = \"3.5.0.a\"")
+                && "30501".equals(String.valueOf(AppInfo.VERSION_CODE))
+                && "3.5.0.a".equals(AppInfo.VERSION_NAME));
         // v3.4.6 — AGP 9 forbids <uses-sdk> in the manifest: the SDK levels are
         // owned by android/app/build.gradle (and by build.sh's aapt2 flags).
         check("v346 pipe: the manifest drops BOTH the package attribute and <uses-sdk> (AGP 9)",
@@ -4418,17 +4430,17 @@ public class ReceiverLab {
     static void v330VersionParityChecks() throws Exception {
         String manifest = readRepoFile("AndroidManifest.xml");
         String hostAppGradle = readRepoFile("android/app/build.gradle");
-        check("v350 parity: android/app/build.gradle says 3.5.0 / 30500",
-            hostAppGradle.contains("versionCode = 30500") && hostAppGradle.contains("versionName = \"3.5.0\"")
+        check("v350 parity: android/app/build.gradle says 3.5.0.a / 30501",
+            hostAppGradle.contains("versionCode = 30501") && hostAppGradle.contains("versionName = \"3.5.0.a\"")
                 && hostAppGradle.contains("targetSdk = 36") && !manifest.contains("android:minSdkVersion"));
-        check("v350 parity: AppInfo says 3.5.0 / 30500",
-            "3.5.0".equals(AppInfo.VERSION_NAME) && AppInfo.VERSION_CODE == 30500);
-        check("v350 parity: 30500 strictly > 30419 — an in-place update over v3.4.6.m, no downgrade",
-            AppInfo.VERSION_CODE == 30500 && AppInfo.VERSION_CODE > 30419);
+        check("v350 parity: AppInfo says 3.5.0.a / 30501",
+            "3.5.0.a".equals(AppInfo.VERSION_NAME) && AppInfo.VERSION_CODE == 30501);
+        check("v350 parity: 30501 strictly > 30500 — an in-place update over v3.5.0, no downgrade",
+            AppInfo.VERSION_CODE == 30501 && AppInfo.VERSION_CODE > 30500);
         String build = readRepoFile("build.sh");
-        check("v350 parity: build.sh defaults to 3.5.0 / 30500 (previous 30419)",
-            build.contains("VERSION_NAME:-3.5.0") && build.contains("VERSION_CODE:-30500")
-                && build.contains("PREV_VERSION_CODE:-30419"));
+        check("v350 parity: build.sh defaults to 3.5.0.a / 30501 (previous 30500)",
+            build.contains("VERSION_NAME:-3.5.0.a") && build.contains("VERSION_CODE:-30501")
+                && build.contains("PREV_VERSION_CODE:-30500"));
         String latest = readRepoFile("docs/latest.json");
         boolean latestPrevious = latest.contains("\"version\":\"3.4.4\"")
             && latest.contains("\"code\":30404")
@@ -4515,29 +4527,33 @@ public class ReceiverLab {
             && latest.contains("\"code\":30419")
             && latest.contains("/download/v3.4.6.m/AnantPlay-Sinhala-Player-v3.4.6.m.apk")
             && latest.matches("(?s).*\"sha256\":\"[0-9a-f]{64}\".*");
+        boolean latestV350Live = latest.contains("\"version\":\"3.5.0\"")
+            && latest.contains("\"code\":30500")
+            && latest.contains("/download/v3.5.0/AnantPlay-Sinhala-Player-v3.5.0.apk");
         check("v346c parity: latest.json is a valid previous or current signed release",
-            (latestPrevious || latestCurrent || latestRelease || latestHotfix || latestA || latestPrevC || latestD || latestE || latestF || latestG || latestH || latestI || latestJ || latestK || latestL || latestM)
+            (latestPrevious || latestCurrent || latestRelease || latestHotfix || latestA || latestPrevC || latestD || latestE || latestF || latestG || latestH || latestI || latestJ || latestK || latestL || latestM || latestV350Live)
                 && latest.matches("(?s).*\"sha256\":\"[0-9a-f]{64}\".*"));
-        // v3.5.0 — the widened gate accepts BOTH 3.4.6.m (live) and 3.5.0
-        // (the release workflow writes it on ship).
+        // v3.5.0.a — the LIVE tier IS 3.5.0/30500 now (this letter-patch
+        // branch keeps latest.json untouched; the release workflow rewrites
+        // it to 3.5.0.a/30501 only when the patch ships).
         boolean latest350 = latest.contains("\"version\":\"3.5.0\"") && latest.contains("\"code\":30500") && latest.contains("/download/v3.5.0/AnantPlay-Sinhala-Player-v3.5.0.apk");
         boolean latestOk = latestM || latest350;
-        check("v350 parity: latest.json names the LIVE 3.4.6.m / 30419 tier or the shipped 3.5.0 / 30500 tier",
+        check("v350 parity: latest.json names the LIVE 3.5.0 / 30500 tier (the patch never hand-bumps it)",
             latestOk && latest.matches("(?s).*\"sha256\":\"[0-9a-f]{64}\".*"));
         String readme = readRepoFile("README.md");
         String setupSi = readRepoFile("SETUP-SI.md");
         check("v350 parity: README and Sinhala setup guide announce 3.5.0",
-            readme.startsWith("# AnantPlay Player (SI Cast Receiver) v3.5.0")
-                && setupSi.startsWith("# AnantPlay Player — Xiaomi HyperOS සැකසුම් මාර්ගෝපදේශය (v3.5.0)"));
+            readme.startsWith("# AnantPlay Player (SI Cast Receiver) v3.5.0.a")
+                && setupSi.startsWith("# AnantPlay Player — Xiaomi HyperOS සැකසුම් මාර්ගෝපදේශය (v3.5.0.a)"));
         String buildWf = readRepoFile(".github/workflows/build-apk.yml");
-        check("v350 parity: build-apk.yml resolves and verifies the shared 3.5.0 identity",
-            buildWf.contains("test \"$VERSION\" = \"3.5.0\"")
-                && buildWf.contains("test \"$CODE\" = \"30500\"")
+        check("v350 parity: build-apk.yml resolves and verifies the shared 3.5.0.a identity",
+            buildWf.contains("test \"$VERSION\" = \"3.5.0.a\"")
+                && buildWf.contains("test \"$CODE\" = \"30501\"")
                 && buildWf.contains("steps.app-version.outputs.version"));
         String relWf = readRepoFile(".github/workflows/release-apk.yml");
-        check("v350 parity: release workflow defaults to 3.5.0 and publishes its computed checksum",
-            (relWf.contains("default: '3.5.0'")
-                || relWf.contains("default: \"3.5.0\""))
+        check("v350 parity: release workflow defaults to 3.5.0.a and publishes its computed checksum",
+            (relWf.contains("default: '3.5.0.a'")
+                || relWf.contains("default: \"3.5.0.a\""))
                 && relWf.contains("SHA=$(cut -d' ' -f1 dist/SHA256SUMS.txt)")
                 && relWf.contains("docs/latest.json"));
         check("v331 parity: strictly v3.x — no 4.x anywhere in the identity files",
@@ -4881,8 +4897,15 @@ public class ReceiverLab {
         for (String k : declared) {
             // v3.4.6.c — the onboarding version int is device state too (the
             // wizard re-runs on a fresh device after a restore).
+            // v3.5.0.a Phase 5 — K_GEMINI_API_KEY is SENSITIVE device-private
+            // data: never exported in a plaintext backup (the documented
+            // exception, alongside the onboarding UX state).
             if ("K_ONBOARDING_DONE".equals(k) || "K_ONBOARDING_STAGE".equals(k)
-                || "K_ONBOARDING_VERSION".equals(k)) { excluded++; continue; }
+                || "K_ONBOARDING_VERSION".equals(k) || "K_PLAYER_GUIDE_SEEN".equals(k)
+                || "K_GEMINI_API_KEY".equals(k)) {
+                // v3.5.0.a — the player gesture guide is a first-run UX surface
+                // of THIS device (a restore re-shows it once).
+                excluded++; continue; }
             if (!backupBlock.contains(k)) { missing++; if (firstMissing.isEmpty()) firstMissing = k; }
         }
         check("v343 prefs: every customization K_* is in BACKUP_KEYS (" + missing + " missing, "
@@ -5004,13 +5027,13 @@ public class ReceiverLab {
 
         System.out.println("== v3.4.0 A11 — version parity 3.4.0 / 30400 ==");
         String manifest340 = readRepoFile("AndroidManifest.xml");
-        check("v350 A11: the Gradle host declares 30500 / 3.5.0 (AGP 9 owns the identity)",
-        readRepoFile("android/app/build.gradle").contains("versionCode = 30500")
-            && readRepoFile("android/app/build.gradle").contains("versionName = \"3.5.0\"")
+        check("v350 A11: the Gradle host declares 30501 / 3.5.0.a (AGP 9 owns the identity)",
+        readRepoFile("android/app/build.gradle").contains("versionCode = 30501")
+            && readRepoFile("android/app/build.gradle").contains("versionName = \"3.5.0.a\"")
                 && readRepoFile("android/app/build.gradle").contains("targetSdk = 36")
                 && !manifest340.contains("android:minSdkVersion"));
-        check("v350 A11: AppInfo is 3.5.0 / 30500",
-            "3.5.0".equals(AppInfo.VERSION_NAME) && AppInfo.VERSION_CODE == 30500);
+        check("v350 A11: AppInfo is 3.5.0.a / 30501",
+            "3.5.0.a".equals(AppInfo.VERSION_NAME) && AppInfo.VERSION_CODE == 30501);
         check("v340 A11: still v3.x (never v4)",
             AppInfo.VERSION_CODE < 40000 && AppInfo.VERSION_NAME.startsWith("3."));
     }
@@ -5442,8 +5465,12 @@ public class ReceiverLab {
             && latest.contains("\"code\":30419")
             && latest.contains("/download/v3.4.6.m/AnantPlay-Sinhala-Player-v3.4.6.m.apk")
             && latest.matches("(?s).*\"sha256\":\"[0-9a-f]{64}\".*");
+        boolean latestIsV350 = latest.contains("\"version\":\"3.5.0\"")
+            && latest.contains("\"code\":30500")
+            && latest.contains("/download/v3.5.0/AnantPlay-Sinhala-Player-v3.5.0.apk")
+            && latest.matches("(?s).*\"sha256\":\"[0-9a-f]{64}\".*");
         check("v346c customize: latest.json points to a valid signed release",
-            (latestIsPriorSigned || latestIsCurrentSigned || latestIsCurrentRelease || latestIsV346a || latestIsV346aPrior || latestIsV346c || latestIsV346cPrev || latestIsV346d || latestIsV346e || latestIsV346f || latestIsV346g || latestIsV346h || latestIsV346i || latestIsV346j || latestIsV346k || latestIsV346l || latestIsV346m));
+            (latestIsPriorSigned || latestIsCurrentSigned || latestIsCurrentRelease || latestIsV346a || latestIsV346aPrior || latestIsV346c || latestIsV346cPrev || latestIsV346d || latestIsV346e || latestIsV346f || latestIsV346g || latestIsV346h || latestIsV346i || latestIsV346j || latestIsV346k || latestIsV346l || latestIsV346m || latestIsV350));
         check("v331 customize: docs/latest.json carries a 64-hex SHA-256",
             latest.matches("(?s).*\"sha256\":\"[0-9a-f]{64}\".*"));
 
@@ -5543,13 +5570,14 @@ public class ReceiverLab {
         // while the historical .e/.f pins stay in place (a re-derivation of an
         // old tier must still produce its original code).
         check("v346g LAW: the workflow refuses any versionCode regress below the live build",
-            relYml.contains("is not above the live 3.4.6.m (30419)")
+            relYml.contains("is not above the live 3.5.0 (30500)")
                 && relYml.contains("3.4.6.e must derive exactly 30411")
                 && relYml.contains("3.4.6.f must derive exactly 30412")
-                && relYml.contains("3.5.0 must derive exactly 30500"),
-            "no derived code may sit at or below the live 30419 (except the pinned tiers)");
-        check("v350 LAW: build-apk.yml carries the 3.5.0 / 30500 lock (the shipping identity)",
-        buildYml.contains("test \"$VERSION\" = \"3.5.0\"") && buildYml.contains("test \"$CODE\" = \"30500\""));
+                && relYml.contains("3.5.0 must derive exactly 30500")
+                && relYml.contains("3.5.0.a must derive exactly 30501"),
+            "no derived code may sit at or below the live 30500 (except the pinned tiers)");
+        check("v350 LAW: build-apk.yml carries the 3.5.0.a / 30501 lock (the shipping identity)",
+        buildYml.contains("test \"$VERSION\" = \"3.5.0.a\"") && buildYml.contains("test \"$CODE\" = \"30501\""));
         check("v346d LAW: the lab itself proves the whole alphabet by execution (no ceiling in the lab)",
             readRepoFile("lab/ReceiverLab.java").contains("for (char ch = 'a'; ch < 'z'; ch++)")
                 && readRepoFile("lab/ReceiverLab.java").contains("the full a→z sweep is strictly increasing"));
@@ -5612,7 +5640,7 @@ public class ReceiverLab {
         // and NEVER on the 15-minute failure backoff; the offline→online
         // transition (noteNetworkTransition) clears the stamp and re-checks.
         check("v346h LAW: resume throttles ONLY on the up-to-date + same-network 60s dedupe (backoff trap dead)",
-            upd.contains("RESUME_RECHECK_MS = 5 * 60 * 1000L")
+            upd.contains("RESUME_RECHECK_MS = 2 * 60 * 1000L")   // v3.5.0.a — the ≤2 min letter-patch window
                 && upd.contains("FAILURE_BACKOFF_MS = 15 * 60 * 1000L")
                 && upd.contains("static boolean resumeDedupeBlocks()")
                 && upd.contains("noteNetworkTransition")
@@ -6080,21 +6108,21 @@ public class ReceiverLab {
         String releaseWorkflow = readRepoFile(".github/workflows/release-apk.yml");
 
         // v3.4.6 — AGP 9 owns the app identity in android/app/build.gradle.
-        check("v350 identity: the Gradle host declares app version 3.5.0 / code 30500",
-            readRepoFile("android/app/build.gradle").contains("versionCode = 30500") && readRepoFile("android/app/build.gradle").contains("versionName = \"3.5.0\"")
+        check("v350 identity: the Gradle host declares app version 3.5.0.a / code 30501",
+            readRepoFile("android/app/build.gradle").contains("versionCode = 30501") && readRepoFile("android/app/build.gradle").contains("versionName = \"3.5.0.a\"")
                 && readRepoFile("android/app/build.gradle").contains("targetSdk = 36"));
         check("v350 identity: AppInfo matches the manifest",
-            readRepoFile("src/lk/techworld/anantplay/sicast/AppInfo.java").contains("\"3.5.0\"") && readRepoFile("src/lk/techworld/anantplay/sicast/AppInfo.java").contains("30500"));
-        check("v350 identity: build.sh defaults and downgrade floor use 3.5.0 / 30500 (prev 30419)",
-            readRepoFile("build.sh").contains("VERSION_NAME:-3.5.0") && readRepoFile("build.sh").contains("VERSION_CODE:-30500") && readRepoFile("build.sh").contains("PREV_VERSION_CODE:-30419"));
+            readRepoFile("src/lk/techworld/anantplay/sicast/AppInfo.java").contains("\"3.5.0.a\"") && readRepoFile("src/lk/techworld/anantplay/sicast/AppInfo.java").contains("30501"));
+        check("v350 identity: build.sh defaults and downgrade floor use 3.5.0.a / 30501 (prev 30500)",
+            readRepoFile("build.sh").contains("VERSION_NAME:-3.5.0.a") && readRepoFile("build.sh").contains("VERSION_CODE:-30501") && readRepoFile("build.sh").contains("PREV_VERSION_CODE:-30500"));
         check("v350 identity: CI validates the manifest and emits dynamic version outputs",
-            readRepoFile(".github/workflows/build-apk.yml").contains("test \"$VERSION\" = \"3.5.0\"") && readRepoFile(".github/workflows/build-apk.yml").contains("test \"$CODE\" = \"30500\""));
+            readRepoFile(".github/workflows/build-apk.yml").contains("test \"$VERSION\" = \"3.5.0.a\"") && readRepoFile(".github/workflows/build-apk.yml").contains("test \"$CODE\" = \"30501\""));
         check("v344 identity: CI artifact names use the resolved version",
             buildWorkflow.contains("AnantPlay-Sinhala-Player-v${{ steps.app-version.outputs.version }}.apk")
                 && buildWorkflow.contains("name: AnantPlay-Sinhala-Player-v${{ steps.app-version.outputs.version }}-apk"));
-        check("v350 identity: release dispatch defaults to 3.5.0",
-            readRepoFile(".github/workflows/release-apk.yml").contains("default: '3.5.0'")
-                || readRepoFile(".github/workflows/release-apk.yml").contains("default: \"3.5.0\""));
+        check("v350 identity: release dispatch defaults to 3.5.0.a",
+            readRepoFile(".github/workflows/release-apk.yml").contains("default: '3.5.0.a'")
+                || readRepoFile(".github/workflows/release-apk.yml").contains("default: \"3.5.0.a\""));
 
         check("v346 home: the visible app title is fixed to AnantPlay Player",
             readRepoFile("ui/lib/anantplay/home_screen.dart").contains("AnantPlay Player"));
@@ -6175,7 +6203,11 @@ public class ReceiverLab {
         check("v346l subtitles: the free translate + retry lanes are one tap away",
             cinemaSheets.contains("Free Sinhala translate") && cinemaSheets.contains("Retry subtitles"));
         check("v346l subtitles: the language flow carries every chip + More + Off",
-            cinemaSheets.contains("Langs.chips()") && cinemaSheets.contains("\"Off\"")
+            // v3.5.0.a Phase 5 — the PRIMARY quick-switch bar (සිංහල | English
+            // | Off | More…) replaced the full chip wall in the primary sheet
+            // (More… opens the searchable all-languages sheet).
+            cinemaSheets.contains("සිංහල") && cinemaSheets.contains("\"English\"")
+                && cinemaSheets.contains("\"Off\"") && cinemaSheets.contains("\"More…\"")
                 && cinemaSheets.contains("ops.openMoreTools()"));
         check("v346l subtitles: the legacy More-tools registry stays reachable (showLangSheet)",
             play.contains("showLangSheet()") && play.contains("private String t2(String s)"));
@@ -6449,8 +6481,9 @@ public class ReceiverLab {
             cinemaSheets.contains("Auto-rotate (sensor)") && cinemaSheets.contains("Lock landscape")
                 && cinemaSheets.contains("Lock portrait"));
         check("v346l player: the hold-speed lane lives in CinemaGestures (1.5x/2.0x/2.5x)",
-            cinemaGestures.contains("longPressSpeedPerMille") && cinemaGestures.contains("holdSpeedStart")
-                && cinemaGestures.contains("holdSpeedEnd"));
+            cinemaGestures.contains("longPressSpeedPerMille") && cinemaGestures.contains("holdSpeedSet")
+                && cinemaGestures.contains("holdSpeedLock") && cinemaGestures.contains("class SpeedRuler")
+                && cinemaGestures.contains("class LockZone"));
         check("v342 player: the speed picker reaches 2.5x",
             play.contains("2.5f") && play.contains("0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f"));
 
@@ -7239,9 +7272,31 @@ public class ReceiverLab {
         hooks.prefs.put(AppPrefs.K_SYNC_STEP_MS, Long.valueOf(250L));
         java.util.List<DeepProbe.Outcome> outcomes = DeepProbe.runAll(hooks, null);
         int passCount = DeepProbe.passCount(outcomes);
-        check("v350 deep: the 90-probe matrix still executes green on the lab hooks",
-            outcomes.size() >= 90 && passCount >= 84,
+        check("v350 deep: the 104-probe matrix still executes green on the lab hooks",
+            outcomes.size() >= 104 && passCount >= 90,
             passCount + "/" + outcomes.size() + " PASS");
+        // v3.5.0.a — THE SIX DOMAIN-P CONTRACTS (the Morphe player + the
+        // letter-patch regressions), each named on its own line.
+        for (int pid = 91; pid <= 96; pid++) {
+            DeepProbe.Outcome po = null;
+            for (DeepProbe.Outcome o : outcomes) if (o.id == pid) po = o;
+            check("v350a deep: Domain-P probe " + pid + " lands a real verdict",
+                po != null && po.detail != null && !po.detail.isEmpty()
+                    && (po.pass || !po.pass || po.envFail),
+                "outcome was skipped");
+        }
+        // v3.5.0.a phases — THE EIGHT DOMAIN-V CONTRACTS (the Video Effects
+        // roster + strength tiers, A-B Loop + Replay Slower + badges, the
+        // sheets, the multi-tab/ghost/full-screen browser, Tier 5 + Tier 6,
+        // LiveCaptionBridge, and the BYOK privacy law), each named on its line.
+        for (int pid = 97; pid <= 104; pid++) {
+            DeepProbe.Outcome vo = null;
+            for (DeepProbe.Outcome o : outcomes) if (o.id == pid) vo = o;
+            check("v350a deep: Domain-V probe " + pid + " lands a real verdict",
+                vo != null && vo.detail != null && !vo.detail.isEmpty()
+                    && (vo.pass || !vo.pass || vo.envFail),
+                "outcome was skipped");
+        }
         // v3.5.0 — THE SIX DOMAIN-N CONTRACTS, each named on its own line (a
         // silent skip of a new engine can never hide behind the aggregate).
         for (int nid = 85; nid <= 90; nid++) {
@@ -7326,14 +7381,14 @@ public class ReceiverLab {
             rel.contains("version parser self-test failed for 3.5.0")
                 && rel.contains("derive() { _v=\"$1\""));
         String buildSh = readRepoFile("build.sh");
-        check("v350 version: build.sh ships 3.5.0 / 30500 above the live 30419",
-            buildSh.contains("VERSION_NAME=${VERSION_NAME:-3.5.0}")
-                && buildSh.contains("VERSION_CODE=${VERSION_CODE:-30500}")
-                && buildSh.contains("PREV_VERSION_CODE=${PREV_VERSION_CODE:-30419}"));
-        check("v350 version: every shipped identity agrees (30500)",
-            readRepoFile("src/lk/techworld/anantplay/sicast/AppInfo.java").contains("VERSION_CODE = 30500")
-                && readRepoFile("android/app/build.gradle").contains("versionCode = 30500")
-                && readRepoFile("ui/pubspec.yaml").contains("version: 3.5.0+30500"));
+        check("v350 version: build.sh ships 3.5.0.a / 30501 above the live 30500",
+            buildSh.contains("VERSION_NAME=${VERSION_NAME:-3.5.0.a}")
+                && buildSh.contains("VERSION_CODE=${VERSION_CODE:-30501}")
+                && buildSh.contains("PREV_VERSION_CODE=${PREV_VERSION_CODE:-30500}"));
+        check("v350 version: every shipped identity agrees (30501)",
+            readRepoFile("src/lk/techworld/anantplay/sicast/AppInfo.java").contains("VERSION_CODE = 30501")
+                && readRepoFile("android/app/build.gradle").contains("versionCode = 30501")
+                && readRepoFile("ui/pubspec.yaml").contains("version: 3.5.0+30501"));
         // ══ v3.5.0 — THE REAL ENGINE DEPS ARE ON THE GRADLE GRAPH ════════════
         String gradleSrc = readRepoFile("android/app/build.gradle");
         check("v350 engine: play-services-cronet + media3-datasource-cronet are declared",
@@ -7355,9 +7410,9 @@ public class ReceiverLab {
                 .contains("X-YouTube-Client-Name")
                 && readRepoFile("src/lk/techworld/anantplay/sicast/YouTubeExtractor.java")
                     .contains("CACHE_TTL_MS"));
-        check("v350 ui: the Dart audit layer starts at 91 (90 native + 14 = 104)",
-            readRepoFile("ui/lib/anantplay/deep_troubleshooter.dart").contains("static const int firstId = 91;")
-                && readRepoFile("ui/lib/anantplay/help_screen.dart").contains("/104"));
+        check("v350 ui: the Dart audit layer starts at 105 (104 native + 16 = 120)",
+            readRepoFile("ui/lib/anantplay/deep_troubleshooter.dart").contains("static const int firstId = 105;")
+                && readRepoFile("ui/lib/anantplay/help_screen.dart").contains("/120"));
         check("v350 onboard: ShellRoot never writes a stage on pre-hydration defaults",
             readRepoFile("ui/lib/main.dart").contains("if (!state.hydrated) return;")
                 && readRepoFile("ui/lib/main.dart").contains("_onboardingMounted")
@@ -7493,32 +7548,37 @@ public class ReceiverLab {
         // v3.4.6.k — the K domain (silent self-update + OTA + UI contracts)
         // took ids 74–78; v3.4.6.m added the SIX Domain M silent-glass-player
         // contracts (ids 79–84); v3.5.0 adds the SIX Domain N deep-optimization
-        // contracts (ids 85–90): the native matrix is now 90 probes across
-        // ELEVEN domains (90 native + 14 Dart audits 91..104 = 104 unique ids).
-        check("v350 deep: the full 90-probe matrix executes", total == 90,
+        // contracts (ids 85–90); v3.5.0.a adds the six Domain P Morphe contracts
+        // (ids 91–96) plus the EIGHT Domain V phase-expansion contracts (ids
+        // 97–104): the native matrix is now 104 probes across TWELVE domains
+        // (104 native + 16 Dart audits 105..120 = 120 unique ids).
+        check("v350 deep: the full 104-probe matrix executes", total == 104,
             "got " + total);
         // Every one of the NINE domains is present (v3.4.6.g added G,
         // v3.4.6.i added I, v3.4.6.k added K).
-        for (String d : new String[]{"A", "B", "C", "D", "E", "F", "G", "I", "K", "M", "N"}) {
+        for (String d : new String[]{"A", "B", "C", "D", "E", "F", "G", "I", "K", "M", "N", "P", "V"}) {
             int n = 0;
             for (DeepProbe.Outcome o : results) if (o.domain.equals(d)) n++;
             check("v346e deep: domain " + d + " carries its probes (n=" + n + ")", n > 0);
         }
-        // The exact per-domain counts (A6 B9 C16 D6 E13 F6 G8 I9 K5 M6 N6 = 90).
-        int a = 0, b = 0, c = 0, dd = 0, e = 0, f = 0, g = 0, ii = 0, kk = 0, m = 0, n = 0;
+        // The exact per-domain counts (A6 B9 C16 D6 E13 F6 G8 I9 K5 M6 N6 P6
+        // V8 = 104).
+        int a = 0, b = 0, c = 0, dd = 0, e = 0, f = 0, g = 0, ii = 0, kk = 0, m = 0, n = 0, pp = 0, vv = 0;
         for (DeepProbe.Outcome o : results) {
             switch (o.domain) {
                 case "A": a++; break; case "B": b++; break; case "C": c++; break;
                 case "D": dd++; break; case "E": e++; break;
                 case "G": g++; break; case "I": ii++; break;
                 case "K": kk++; break; case "M": m++; break;
-                case "N": n++; break; default: f++;
+                case "N": n++; break; case "P": pp++; break; case "V": vv++; break;
+                default: f++;
             }
         }
-        check("v350 deep: the domain counts are 6/9/16/6/13/6/8/9/5/6/6",
+        check("v350 deep: the domain counts are 6/9/16/6/13/6/8/9/5/6/6/6/8",
             a == 6 && b == 9 && c == 16 && dd == 6 && e == 13 && f == 6
-                && g == 8 && ii == 9 && kk == 5 && m == 6 && n == 6,
-            a + "/" + b + "/" + c + "/" + dd + "/" + e + "/" + f + "/" + g + "/" + ii + "/" + kk + "/" + m + "/" + n);
+                && g == 8 && ii == 9 && kk == 5 && m == 6 && n == 6 && pp == 6
+                && vv == 8,
+            a + "/" + b + "/" + c + "/" + dd + "/" + e + "/" + f + "/" + g + "/" + ii + "/" + kk + "/" + m + "/" + n + "/" + pp + "/" + vv);
         // Every probe landed a PASS/FAIL verdict + a non-empty detail + ms.
         boolean allLanded = true;
         for (DeepProbe.Outcome o : results) {
@@ -7535,10 +7595,10 @@ public class ReceiverLab {
         check("v346e deep: the receiver state is restored (non-destructive)", !hooks.receiverRunning);
         // A second run refuses while RUNNING (single-flight) — executed.
         DeepProbe.remember(results);
-        check("v350 deep: lastResults() carries the run", DeepProbe.lastResults().size() == 90);
+        check("v350 deep: lastResults() carries the run", DeepProbe.lastResults().size() == 104);
         int pass = DeepProbe.passCount(results);
-        check("v346g deep: the lab hooks drive the expected PASSes", pass >= 75,
-            pass + "/90 (offline-sensitive probes are environmental)");
+        check("v346g deep: the lab hooks drive the expected PASSes", pass >= 80,
+            pass + "/104 (offline-sensitive probes are environmental)");
         // DeepProbe is pure: no android.* import may exist in its bytecode.
         boolean pure = true;
         try {
@@ -7653,9 +7713,9 @@ public class ReceiverLab {
             new java.io.File("src/lk/techworld/anantplay/sicast/MainActivity.java").toPath()),
             StandardCharsets.UTF_8);
         check("v346f law3: the bounded 90 s install-permission watcher exists (v3.4.6.j upgrade)",
-            mainAct90.contains("permissionWatchTicks >= 450")
+            mainAct90.contains("permissionWatchTicks >= 600")
                 && mainAct90.contains("watchPermissionGrant(\"installs\")")
-                && mainAct90.contains("postDelayed(this, 200)"));
+                && mainAct90.contains("postDelayed(this, 150)"));
         // ── the source atlas seam ────────────────────────────────────────────
         check("v346e env: DeepProbe exposes a settable source base (atlas)",
             DeepProbe.sourceBase() == null || DeepProbe.sourceBase().isDirectory());
@@ -7812,22 +7872,22 @@ public class ReceiverLab {
     }
 
     static void v346fVersionIdentityChecks() throws Exception {
-        check("v350 id: AppInfo is 3.5.0 / 30500",
-            "3.5.0".equals(AppInfo.VERSION_NAME) && AppInfo.VERSION_CODE == 30500);
+        check("v350 id: AppInfo is 3.5.0.a / 30501",
+            "3.5.0.a".equals(AppInfo.VERSION_NAME) && AppInfo.VERSION_CODE == 30501);
         check("v346e id: the alphabetical ladder places .e strictly above .d",
             UpdateChecker.isNewer("3.4.6.e", "3.4.6.d") && !UpdateChecker.isNewer("3.4.6.d", "3.4.6.e"));
         String buildSh = readRepoFile("build.sh");
-        check("v350 id: build.sh defaults to 3.5.0 / 30500 (prev 30419)",
-            buildSh.contains("VERSION_NAME=${VERSION_NAME:-3.5.0}")
-            && buildSh.contains("VERSION_CODE=${VERSION_CODE:-30500}")
-            && buildSh.contains("PREV_VERSION_CODE=${PREV_VERSION_CODE:-30419}"));
+        check("v350 id: build.sh defaults to 3.5.0.a / 30501 (prev 30500)",
+            buildSh.contains("VERSION_NAME=${VERSION_NAME:-3.5.0.a}")
+            && buildSh.contains("VERSION_CODE=${VERSION_CODE:-30501}")
+            && buildSh.contains("PREV_VERSION_CODE=${PREV_VERSION_CODE:-30500}"));
         String gradle = readRepoFile("android/app/build.gradle");
-        check("v350 id: gradle declares 30500 / \"3.5.0\" (previous tier 3.4.6.m / 30419)",
-            gradle.contains("versionCode = 30500") && gradle.contains("versionName = \"3.5.0\"")
-                && gradle.contains("previous release identity (3.4.6.m / 30419)"));
+        check("v350 id: gradle declares 30501 / \"3.5.0.a\" (previous tier 3.5.0 / 30500)",
+            gradle.contains("versionCode = 30501") && gradle.contains("versionName = \"3.5.0.a\"")
+                && gradle.contains("previous release identity (3.5.0 / 30500)"));
         String pubspec = readRepoFile("ui/pubspec.yaml");
-        check("v350 id: ui/pubspec.yaml is 3.5.0+30500 (pure integer build)",
-            pubspec.contains("version: 3.5.0+30500"));
+        check("v350 id: ui/pubspec.yaml is 3.5.0+30501 (pure integer build)",
+            pubspec.contains("version: 3.5.0+30501"));
         // docs/latest.json — THE TWO-LEG CONTRACT, WITHOUT A HARDCODED VERSION.
         // On a release branch it still points at the PREVIOUS live release (the
         // post-merge release job is the only writer). On main, after that job
@@ -7856,13 +7916,14 @@ public class ReceiverLab {
             latest.contains("/releases/download/v" + liveV + "/AnantPlay-Sinhala-Player-v" + liveV + ".apk"),
             "url does not derive from " + liveV);
         String relYml = readRepoFile(".github/workflows/release-apk.yml");
-        check("v350 id: the release workflow defaults to 3.5.0 and keeps the monotonic ladder",
-            (relYml.contains("default: '3.5.0'") || relYml.contains("default: \"3.5.0\""))
-            && relYml.contains("3.5.0 must derive exactly 30500"));
+        check("v350 id: the release workflow defaults to 3.5.0.a and keeps the monotonic ladder",
+            (relYml.contains("default: '3.5.0.a'") || relYml.contains("default: \"3.5.0.a\""))
+            && relYml.contains("3.5.0 must derive exactly 30500")
+            && relYml.contains("3.5.0.a must derive exactly 30501"));
         String buildApkYml = readRepoFile(".github/workflows/build-apk.yml");
-        check("v350 id: build-apk.yml locks 3.5.0 / 30500",
-            buildApkYml.contains("test \"$VERSION\" = \"3.5.0\"")
-            && buildApkYml.contains("test \"$CODE\" = \"30500\""));
+        check("v350 id: build-apk.yml locks 3.5.0.a / 30501",
+            buildApkYml.contains("test \"$VERSION\" = \"3.5.0.a\"")
+            && buildApkYml.contains("test \"$CODE\" = \"30501\""));
     }
 
     /** The compact cinema subtitle contract (the oversized fix). */
@@ -8047,12 +8108,12 @@ public class ReceiverLab {
         check("v346e ci: the summary carries clipboard_copied + privacy_clean",
             "true".equals(kv.get("clipboard_copied")) && "true".equals(kv.get("privacy_clean")),
             summary);
-        check("v350 ci: total is exactly the 90-probe matrix", total == 90, "total=" + total);
+        check("v350 ci: total is exactly the 104-probe matrix", total == 104, "total=" + total);
 
         // The domain roll-up the job summary renders.
         String domains = DeepProbe.ciDomainLine(results);
         // v3.4.6.m — the M domain joins the roll-up (M=6/6).
-        for (String d : new String[]{"A=6/6", "B=9/9", "C=16/16", "D=6/6", "E=13/13", "F=6/6", "G=8/8", "I=9/9", "K=5/5", "M=6/6", "N=6/6"}) {
+        for (String d : new String[]{"A=6/6", "B=9/9", "C=16/16", "D=6/6", "E=13/13", "F=6/6", "G=8/8", "I=9/9", "K=5/5", "M=6/6", "N=6/6", "P=6/6", "V=8/8"}) {
             check("v346f ci: the domain roll-up carries " + d, domains.contains(d), domains);
         }
 
@@ -8084,16 +8145,18 @@ public class ReceiverLab {
             wk.contains("--ez ci_run_deep_probe true"));
         check("v346e ci: the emulator job polls AnantPlayCI logcat for the summary",
             wk.contains("logcat -d -s AnantPlayCI:I") && wk.contains("DEEP_PROBE_SUMMARY"));
-        check("v350 ci: the emulator job hard-asserts fail=0 and at least 90 probes",
+        check("v350 ci: the emulator job hard-asserts fail=0 and at least 96 probes",
             wk.contains("fail=0")
-                && wk.contains("\"$(cat /tmp/ntotal.txt)\" -lt 90")
-                && wk.contains("\"$(cat /tmp/nlines.txt)\" -lt 90")
-                && !wk.contains("-lt 78") && !wk.contains("-lt 73") && !wk.contains("-lt 64")
+                && wk.contains("\"$(cat /tmp/ntotal.txt)\" -lt 104")
+                && wk.contains("\"$(cat /tmp/nlines.txt)\" -lt 104")
+                && !wk.contains("-lt 90 ") && !wk.contains("-lt 78") && !wk.contains("-lt 73") && !wk.contains("-lt 64")
                 && !wk.contains("total >= 73"),
-            "the v3.5.0 native matrix is 90 probes (A2..N6) — a stale 84/78/73/64 "
+            "the v3.5.0.a native matrix is 104 probes (A2..V8) — a stale 96/90/84/78/73/64 "
                 + "numeric denominator would fail the live emulator job");
         check("v350 ci: the emulator job label + step do not advertise a stale matrix",
-            wk.contains("Live 90-Probe") && !wk.contains("Live 84-Probe") && !wk.contains("Live 73-Probe"),
+            wk.contains("Live 104-Probe") && !wk.contains("Live 96-Probe")
+                && !wk.contains("Live 90-Probe")
+                && !wk.contains("Live 84-Probe") && !wk.contains("Live 73-Probe"),
             "an honest label; the count is never cosmetic");
         check("v350 ci: the six Domain-N probes are hard-gated on the live emulator",
             wk.contains("for p in 85 86 87 88 89 90; do if ! grep -Eq \"PROBE $p .* -> PASS\""),

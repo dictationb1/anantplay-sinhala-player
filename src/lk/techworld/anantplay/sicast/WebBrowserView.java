@@ -87,8 +87,31 @@ public class WebBrowserView extends FrameLayout {
     private FrameLayout webHost;
     private FrameLayout startPage;
     private LinearLayout tabStrip;
-    private final java.util.List<String> tabUrls = new java.util.ArrayList<>();
+    /** v3.5.0.a Phase 4 — THE UNLIMITED LIGHT TAB MODEL: a URL + a ghost flag
+     *  per tab, ONE shared renderer for normal tabs + a dedicated ephemeral
+     *  renderer for ghost tabs (destroyed + swept on close). */
+    private static final class Tab {
+        final String url;
+        final boolean ghost;
+        Tab(String url, boolean ghost) { this.url = url; this.ghost = ghost; }
+    }
+    private final java.util.List<Tab> tabs = new java.util.ArrayList<>();
     private int activeTab;
+    /** v3.5.0.a Phase 4 — the dedicated GHOST (incognito) WebView: created
+     *  lazily while a ghost tab owns the lane; DOM storage + database OFF,
+     *  cookies refused, and on close it is SWEPT (cache + form data + session
+     *  cookies) and DESTROYED — its browsing history dies with the renderer. */
+    private WebView ghostWeb;
+    /** True while a ghost tab owns the visible lane. */
+    private boolean ghostLane;
+    /** v3.5.0.a Phase 4 — the browser Full-Screen toggle (K_BROWSER_FULLSCREEN). */
+    private boolean browserFullscreen;
+    /** The translucent edge exit pill shown while the browser is fullscreen. */
+    private TextView fullscreenExitPill;
+    /** The compact tab-count pill [N] (opens the tab-switcher sheet). */
+    private TextView tabPill;
+    /** The last page URL the normal lane finished (the cinema handoff source). */
+    private String lastPageUrl = "";
     private int blockedCount;
     private FrameLayout shieldBtn;
     private TextView shieldBadge;
@@ -132,6 +155,123 @@ public class WebBrowserView extends FrameLayout {
 
     /** True when embedded in the Flutter shell (all Java chrome omitted). */
     private boolean headless;
+
+    // ══ v3.5.0.a FIX (TRAP #1) — THE HEADLESS CONTROL SURFACE ═══════════════
+    // ROOT CAUSE (field defect): every Phase-4 control — the [N] tab pill, the
+    // tab-switcher sheet (+ New Tab / + New Ghost Tab), the 1-tap Full-Screen
+    // toggle and its edge exit pill — lived INSIDE buildUi()'s `if (!headless)`
+    // blocks. The Flutter shell mounts this view with headless == true
+    // (PLATFORM_VIEW_HEADLESS), so the pill, the sheet and the toggle were
+    // NEVER ON SCREEN: the multi-tab / ghost / full-screen lane was
+    // unreachable in the shipped app even though every native primitive
+    // existed. The Flutter BrowserScreen now owns that chrome and drives these
+    // methods through the anantplay/browser MethodChannel; the view pushes its
+    // live tab/full-screen state back through the Host hook so [N], GHOST and
+    // the full-screen state are always truthful.
+
+    /** The Flutter shell's live chrome pump (null in lab/unit contexts). */
+    interface Host { void onBrowserTabs(String json); }
+    private Host host;
+
+    /** Registered by the shell once; pushes the CURRENT tab state immediately. */
+    void setHost(Host h) {
+        this.host = h;
+        pushTabsState();
+    }
+
+    /** The live tab model as JSON (the shell's reconcile pull). */
+    String uiTabsJson() {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append("{\"t\":\"browserTabs\",\"active\":").append(activeTab)
+          .append(",\"fullscreen\":").append(browserFullscreen)
+          .append(",\"ghost\":").append(ghostLane)
+          .append(",\"count\":").append(tabs.size())
+          .append(",\"tabs\":[");
+        for (int i = 0; i < tabs.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append("{\"ghost\":").append(tabs.get(i).ghost)
+              .append(",\"url\":\"").append(escJson(tabs.get(i).url)).append("\"}");
+        }
+        return sb.append("]}").toString();
+    }
+
+    /** Push the live tab model to the shell (ONE serializer: uiTabsJson). */
+    private void pushTabsState() {
+        try {
+            Host h = host;
+            if (h != null) h.onBrowserTabs(uiTabsJson());
+        } catch (Throwable t) {
+            Diag.w("browser", "tabs push: " + t);
+        }
+    }
+
+    private static String escJson(String v) {
+        if (v == null) return "";
+        StringBuilder b = new StringBuilder(v.length() + 8);
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (c == '"' || c == '\\') b.append('\\').append(c);
+            else if (c == '\n') b.append("\\n");
+            else if (c == '\r') b.append("\\r");
+            else if (c == '\t') b.append("\\t");
+            else b.append(c);
+        }
+        return b.toString();
+    }
+
+    // ── the Flutter-reachable controls (see the TRAP #1 note above) ──────────
+    void uiNewTab()            { addTab(homeUrlFor(prefs), false); showStartPage(); pushTabsState(); }
+    void uiNewGhostTab()       { addTab(homeUrlFor(prefs), true); pushTabsState(); }
+    void uiSwitchTab(int idx)  { switchToTab(idx); pushTabsState(); }
+    void uiCloseTab(int idx)   { closeTab(idx); pushTabsState(); }
+    void uiCloseAllTabs()      { closeAllTabs(); pushTabsState(); }
+    void uiShowTabSheet()      { showTabSheet(); }
+    void uiToggleFullscreen()  { toggleBrowserFullscreen(); pushTabsState(); }
+    /** TRAP #1c — apply an EXPLICIT state (the Flutter toggle's mirror). */
+    void uiApplyFullscreen(boolean on) {
+        if (browserFullscreen == on) { pushTabsState(); return; }
+        browserFullscreen = on;
+        prefs.edit().putBoolean(AppPrefs.K_BROWSER_FULLSCREEN, on).apply();
+        applyBrowserFullscreen();
+        pushTabsState();
+    }
+    /** TRAP #2 — public cookie-lane restore (the native sign-in handoff). */
+    void uiRestoreCookieLane() { restoreCookieLane(); }
+    /** TRAP #1b — open a URL in a NORMAL persistent tab and show it. */
+    void uiNewTabAt(String url) {
+        if (url == null || url.isEmpty()) return;
+        addTab(url, false);
+        if (startPage != null) startPage.setVisibility(View.GONE);
+        loadInLane(url);
+        pushTabsState();
+    }
+    boolean uiIsFullscreen()   { return browserFullscreen; }
+    int uiTabCount()           { return tabs.size(); }
+    boolean uiIsGhostActive()  { return ghostLane; }
+    String uiActiveUrl()       {
+        return activeTab >= 0 && activeTab < tabs.size() ? tabs.get(activeTab).url : "";
+    }
+
+    /**
+     * v3.5.0.a FIX (TRAP #2) — THE UNCONDITIONAL COOKIE-LANE RESTORE.
+     * CookieManager is PROCESS-GLOBAL: while a ghost tab owns the browser the
+     * view calls setAcceptCookie(false). Leaving that lane (a tab switch, the
+     * last ghost tab closing, a normal tab closing, or a GHOST RENDERER CRASH)
+     * MUST hand the manager back to the persistent lane or a signed-in
+     * Google/YouTube tab silently stops receiving cookies and the sign-in
+     * looks lost until the process restarts. NEVER removeAllCookies here:
+     * the persistent cookies of the normal tabs are sacred.
+     */
+    private void restoreCookieLane() {
+        try {
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            if (web != null) cm.setAcceptThirdPartyCookies(web, true);
+            try { cm.flush(); } catch (Throwable ignored) { }
+        } catch (Throwable t) {
+            Diag.w("ghost-tab", "cookie restore: " + t);
+        }
+    }
 
     /** v3.4.6.f — the deep probe reads the ACTUAL construction policy. */
     boolean isHeadless() { return headless; }
@@ -376,17 +516,40 @@ public class WebBrowserView extends FrameLayout {
         final String lastStarted = String.valueOf(url);
         new Thread(() -> {
             try {
-                YouTubeExtractor.Result r = YouTubeExtractor.extract(vid);
+                // v3.5.0.a F-7 — Tier 1: the REAL NewPipeExtractor router first
+                // (bounded 6 s/12 s budgets · 4 MB cap · videoId LRU), falling
+                // back to the hardened zero-WebView InnerTube lane on ANY
+                // failure — the router returning null IS the fallback signal.
+                YouTubeExtractor.Result r = null;
+                String engine = "innertube";
+                try {
+                    ExtractorRouter.Resolved np = ExtractorRouter.resolve(vid);
+                    if (np != null) {
+                        r = ExtractorRouter.toResult(np, vid);
+                        engine = "newpipe";
+                    }
+                } catch (Throwable t) {
+                    Diag.w("yt", "NewPipe tier failed (fallback lane): " + t);
+                }
+                if (r == null || !r.ok()) {
+                    r = YouTubeExtractor.extract(vid);
+                    engine = "innertube";
+                }
                 if (!r.ok()) {
                     Diag.w("yt", "no ad-free muxed format for " + vid);
                     return;
                 }
                 java.util.List<YouTubeExtractor.Segment> segs = YouTubeExtractor.skipSegments(vid);
                 String payload = YouTubeExtractor.shellPayload(r, segs);
-                Diag.i("yt", "ad-free lane ready: \"" + r.title + "\" · "
-                    + (r.hd != null ? "HD 720p + Low-Data 360p" : "Low-Data 360p")
+                Diag.i("yt", "ad-free lane ready [" + engine + "]: \"" + r.title + "\" · "
+                    + (r.hd != null ? "HD 720p + Low-Data 360p"
+                        : (r.lowData != null ? r.lowData.quality : "?"))
                     + " · captions=" + (r.caption != null ? r.caption.name : "none")
                     + " · sponsor segments=" + segs.size());
+                // effectively-final copies for the UI lambda below
+                final YouTubeExtractor.Result rFinal = r;
+                final String payloadFinal = payload;
+                final String titleFinal = r.title == null ? "" : r.title;
                 act.runOnUiThread(() -> {
                     // a newer navigation already started: this result is stale
                     String now = null;
@@ -398,7 +561,7 @@ public class WebBrowserView extends FrameLayout {
                     try {
                         // the payload JSON rides the url slot; the Dart dock
                         // jsonDecodes it for the `▶ Play Ad-Free in Cinema` pill.
-                        MainActivity.shellRoute(act, "yt", payload, r.title == null ? "" : r.title,
+                        MainActivity.shellRoute(act, "yt", payloadFinal, titleFinal,
                             "", false, 0L);
                     } catch (Throwable t) {
                         Diag.w("web", "yt push: " + t);
@@ -589,7 +752,21 @@ public class WebBrowserView extends FrameLayout {
         // streaming sites die right here instead of covering the video.
         s.setSupportMultipleWindows(true);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
-        s.setUserAgentString(effectiveUa());
+        // ══ v3.5.0.a Phase 4 — PERSISTENT GOOGLE & WEBSITE SIGN-IN LANE ══
+        // (1) Cookies: accepted + third-party accepted, so YouTube/Google/
+        // streaming logins PERSIST across restarts; flushed on every page
+        // finish + pause. The Ghost tab lane below is the ONLY place cookies
+        // are refused. (2) UA: the CLEAN CHROME-MOBILE identity — the default
+        // WebView UA's "; wv" marker is stripped, so Google Sign-In NEVER hits
+        // 403 disallowed_useragent (the wv token is what Google blocks).
+        try {
+            android.webkit.CookieManager cmx = android.webkit.CookieManager.getInstance();
+            cmx.setAcceptCookie(true);
+            cmx.setAcceptThirdPartyCookies(web, true);
+        } catch (Throwable t) {
+            Diag.w("web", "cookie lane: " + t);
+        }
+        applyCleanUa(s);
 
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -675,6 +852,9 @@ public class WebBrowserView extends FrameLayout {
             }
 
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap favicon) {
+                // v3.5.0.a Phase 4 — the cinema-handoff source (the HTML5-fullscreen
+                // "Open in Cinema" pill hands THIS url to the native player).
+                lastPageUrl = url == null ? "" : url;
                 // ══ v3.4.6.k — THE STALE-BANNER RESET (Part_04 05:35, Part_05 00:00) ══
                 // v3.4.6.j NEVER cleared the sniffed-stream state on navigation,
                 // so the previous page's stream banner lingered on YouTube search
@@ -702,6 +882,9 @@ public class WebBrowserView extends FrameLayout {
             }
 
             @Override public void onPageFinished(WebView v, String url) {
+                // v3.5.0.a Phase 4 — the persistent sign-in lane: every finish
+                // flushes the cookie jar to disk (a kill/restart keeps logins).
+                try { android.webkit.CookieManager.getInstance().flush(); } catch (Throwable ignored) { }
                 if (AppPrefs.readerDark(prefs)) {
                     try {
                         v.evaluateJavascript(
@@ -745,6 +928,45 @@ public class WebBrowserView extends FrameLayout {
                     }
                 }
             }
+
+            // ══ v3.5.0.a — THE RANDOM-CRASH KILL (video_3 04:53: navigating heavy
+            // news/video sites crashed straight back to Home). Three shields:
+            //   1. onRenderProcessGone routes the death through the EXISTING
+            //      rebuild lane (handleRenderProcessGone returns true — the app
+            //      process survives, a fresh hardened WebView replaces the dead
+            //      one, the last page reloads). It existed but was never wired —
+            //      the default unhandled path kills the WHOLE APP.
+            //   2. onReceivedError keeps a MAIN-FRAME failure informative (the
+            //      URL box + a diagnostic line) and NEVER propagates — subresource
+            //      errors (an ad iframe, a dead tracker pixel) are plain ignored.
+            //   3. The renderer-OOM path is covered by 1 (that is how WebView
+            //      dies under memory pressure); the freeze lane's pauseTimers()
+            //      keeps the parked renderer's RSS flat while a movie plays. ══
+            @Override public boolean onRenderProcessGone(
+                    WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                Diag.w("web", "renderer gone (crashed=" + detail.didCrash()
+                        + ") — shielded, rebuilding the WebView");
+                Troubleshooter.record("BROWSER", "renderer gone (crashed="
+                        + detail.didCrash() + ") — app survived, WebView rebuilt");
+                return handleRenderProcessGone(WebBrowserView.this);
+            }
+
+            @Override public void onReceivedError(
+                    WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                try {
+                    if (request != null && request.isForMainFrame()) {
+                        String host = request.getUrl() == null ? ""
+                                : String.valueOf(request.getUrl().getHost());
+                        Diag.w("web", "main-frame error on " + host
+                                + ": " + (error == null ? "?" : error.getDescription()));
+                        Troubleshooter.record("BROWSER", "page error on " + host
+                                + " — kept the browser alive");
+                        if (urlBox != null && !host.isEmpty()) urlBox.setText(host);
+                    }
+                    // subresource errors are silently ignored (an ad iframe or a
+                    // blocked tracker pixel failing is the adblock WORKING)
+                } catch (Throwable ignored) { }
+            }
         });
 
         // a real download (Content-Disposition) is captured the same way
@@ -769,7 +991,11 @@ public class WebBrowserView extends FrameLayout {
             }
             // ── v3.2.0 — ANANTPLAY-STYLE INLINE FULLSCREEN (WebActivity.java:276):
             // a site's fullscreen video request is mounted on the decor with the
-            // immersive sticky flags, exactly the way official AnantPlay does. ──
+            // immersive sticky flags, exactly the way official AnantPlay does.
+            // v3.5.0.a Phase 4 — + AUTOMATIC LANDSCAPE for the video + a compact
+            // "Open in Cinema" handoff pill (1-tap native PlayActivity takeover
+            // for the page's video — the HTML5 fullscreen stays, the cinema lane
+            // takes the stream with headers + no ads).
             @Override public void onShowCustomView(View v, android.webkit.WebChromeClient.CustomViewCallback cb) {
                 if (fullscreenView != null) { try { cb.onCustomViewHidden(); } catch (Throwable ignored) { } return; }
                 fullscreenView = v;
@@ -781,7 +1007,12 @@ public class WebBrowserView extends FrameLayout {
                     act.getWindow().getDecorView().setSystemUiVisibility(
                         View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                             | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-                    Diag.i("web", "inline fullscreen mounted (AnantPlay-style)");
+                    try {
+                        act.setRequestedOrientation(
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                    } catch (Throwable ignored) { }
+                    addCinemaHandoffPill();
+                    Diag.i("web", "inline fullscreen mounted (AnantPlay-style, landscape)");
                 } catch (Throwable t) {
                     Diag.w("web", "fullscreen mount: " + t);
                     fullscreenView = null;
@@ -793,7 +1024,12 @@ public class WebBrowserView extends FrameLayout {
                 try {
                     ((android.view.ViewGroup) act.getWindow().getDecorView()).removeView(fullscreenView);
                     act.getWindow().getDecorView().setSystemUiVisibility(0);
+                    try {
+                        act.setRequestedOrientation(
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                    } catch (Throwable ignored) { }
                 } catch (Throwable ignored) { }
+                removeCinemaHandoffPill();
                 fullscreenView = null;
                 if (fullscreenCb != null) { try { fullscreenCb.onCustomViewHidden(); } catch (Throwable ignored) { } fullscreenCb = null; }
             }
@@ -809,6 +1045,23 @@ public class WebBrowserView extends FrameLayout {
             return false;                       // never consume: the page keeps its taps
         });
         webHost.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        // v3.5.0.a Phase 4 — the translucent edge exit pill for the
+        // full-screen browser mode (top-right, hidden until full-screen ON).
+        // v3.5.0.a FIX (TRAP #1c) — in HEADLESS mode this Java pill is not
+        // built: the Flutter BrowserScreen renders the translucent edge exit
+        // pill and calls setBrowserFullscreen(false). The native immersive
+        // flags (applyBrowserFullscreen) still apply in BOTH modes.
+        if (!headless) {
+            fullscreenExitPill = buildFullscreenExitPill();
+            FrameLayout.LayoutParams epLp = new FrameLayout.LayoutParams(-2, -2,
+                Gravity.TOP | Gravity.END);
+            epLp.topMargin = dp(12);
+            epLp.rightMargin = dp(10);
+            webHost.addView(fullscreenExitPill, epLp);
+            // restore the persisted full-screen state (K_BROWSER_FULLSCREEN)
+            browserFullscreen = AppPrefs.browserFullscreen(prefs);
+            if (browserFullscreen) applyBrowserFullscreen();
+        }
 
         // ── the floating pill + ⚡Auto chip ──
         // v3.4.6.d — OMITTED in headless mode (the Flutter capture dock owns
@@ -928,6 +1181,25 @@ public class WebBrowserView extends FrameLayout {
         return AppPrefs.webDesktopUa(prefs) ? UA_DESKTOP : null;
     }
 
+    /**
+     * v3.5.0.a Phase 4 — THE CLEAN CHROME-MOBILE IDENTITY: the platform
+     * default WebView UA ends in "… Chrome/xx.0 Mobile Safari/537.36" + a
+     * "; wv" token — that token is exactly what Google Sign-In keys on to
+     * answer 403 disallowed_useragent. We strip it (custom UA and the
+     * desktop switch keep winning, in that order).
+     */
+    private void applyCleanUa(WebSettings s) {
+        try {
+            String custom = AppPrefs.webCustomUa(prefs);
+            if (!custom.isEmpty()) { s.setUserAgentString(custom); return; }
+            if (AppPrefs.webDesktopUa(prefs)) { s.setUserAgentString(UA_DESKTOP); return; }
+            String def = s.getUserAgentString();          // the platform default (… ; wv)
+            s.setUserAgentString(def == null ? null : def.replace("; wv", ""));
+        } catch (Throwable t) {
+            Diag.w("web", "clean UA: " + t);
+        }
+    }
+
     private void paintAutoChip() {
         boolean on = prefs.getBoolean("autoOpenSniffed", false);
         int tint = on ? 0xFF22C55E : 0xFF94A3B8;
@@ -935,6 +1207,64 @@ public class WebBrowserView extends FrameLayout {
         autoChip.setSelected(on);
         autoChip.setContentDescription("Automatic stream open, " + (on ? "on" : "off"));
         autoChip.setTooltipText("Automatic stream open: " + (on ? "on" : "off"));
+    }
+
+    /** The fullscreen "Open in Cinema" handoff pill (built on demand). */
+    private TextView cinemaHandoffPill;
+
+    /**
+     * v3.5.0.a Phase 4 — THE 1-TAP CINEMA HANDOFF: while a site's HTML5
+     * fullscreen video plays, a compact translucent pill rides the top-right
+     * corner — one tap and the page's video opens in the native Cinema Player
+     * (PlayActivity via the shell trampoline, with the site's headers). The
+     * pill is removed when the custom view hides.
+     */
+    private void addCinemaHandoffPill() {
+        try {
+            if (cinemaHandoffPill != null) removeCinemaHandoffPill();
+            cinemaHandoffPill = new TextView(act);
+            cinemaHandoffPill.setText(Chrome.pick("සිනමා වෙත · Cinema"));
+            cinemaHandoffPill.setTextColor(0xFFFFFFFF);
+            cinemaHandoffPill.setTextSize(12.5f);
+            cinemaHandoffPill.setTypeface(Typeface.DEFAULT_BOLD);
+            cinemaHandoffPill.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0x9914202B);
+            bg.setCornerRadius(dp(18));
+            bg.setStroke(dp(1), 0x66FFFFFF);
+            cinemaHandoffPill.setBackground(bg);
+            cinemaHandoffPill.setPadding(dp(14), dp(7), dp(14), dp(7));
+            cinemaHandoffPill.setContentDescription("Open this video in the Cinema Player");
+            cinemaHandoffPill.setOnClickListener(v -> {
+                try {
+                    String url = lastPageUrl == null || lastPageUrl.isEmpty()
+                            ? (urlBox == null ? "" : urlBox.getText().toString()) : lastPageUrl;
+                    String title = hostLabel(url);
+                    PlayActivity.trampolineToShell(act, url, title, "", false);
+                    Diag.i("web", "HTML5 fullscreen handed off to the Cinema Player: " + url);
+                } catch (Throwable t) {
+                    Diag.w("web", "cinema handoff: " + t);
+                    toast(Chrome.pick("Could not open the player · player එක විවෘත කළ නොහැක"));
+                }
+            });
+            FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2,
+                Gravity.TOP | Gravity.END);
+            hp.topMargin = dp(18);
+            hp.rightMargin = dp(14);
+            cinemaHandoffPill.setLayoutParams(hp);
+            ((android.view.ViewGroup) act.getWindow().getDecorView()).addView(cinemaHandoffPill, hp);
+        } catch (Throwable t) {
+            Diag.w("web", "handoff pill: " + t);
+        }
+    }
+
+    private void removeCinemaHandoffPill() {
+        try {
+            if (cinemaHandoffPill != null) {
+                ((android.view.ViewGroup) act.getWindow().getDecorView()).removeView(cinemaHandoffPill);
+                cinemaHandoffPill = null;
+            }
+        } catch (Throwable ignored) { }
     }
 
     /** v3.4.0 - a browser bar button: tinted vector, no glyph. */
@@ -977,7 +1307,7 @@ public class WebBrowserView extends FrameLayout {
         prefs.edit().putString("webLastUrl", url).apply();
         if (startPage != null) startPage.setVisibility(View.GONE);
         addTab(url);
-        web.loadUrl(url);
+        loadInLane(url);
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -988,63 +1318,456 @@ public class WebBrowserView extends FrameLayout {
     // in a list plus one shared renderer: switching a tab calls loadUrl(). The user gets
     // a visible strip and a switcher; the process keeps one renderer. Documented honestly
     // in the sheet as "Tabs (light)".
+    //
+    // v3.5.0.a Phase 4 — UNLIMITED + TRUE GHOST (INCOGNITO) TABS:
+    //   · the 5-tab cap is DEAD — the list is unlimited (still one renderer);
+    //   · a tab carries a ghost flag: ghost tabs run on a DEDICATED ephemeral
+    //     WebView (DOM storage + database OFF, cookies refused while the ghost
+    //     lane owns the browser) whose renderer is SWEPT + DESTROYED on close —
+    //     zero browsing history, zero watch history, zero cookie pollution for
+    //     the signed-in normal tabs;
+    //   · the tab UI is the compact [N] pill → the tab-switcher sheet
+    //     (+ New Tab · + New Ghost Tab · close tab · close all).
     // ══════════════════════════════════════════════════════════════════════════
 
-    private void addTab(String url) {
+    private void addTab(String url) { addTab(url, false); }
+
+    /** The unlimited add lane (ghost tabs join through the sheet + ⌘ lane). */
+    private void addTab(String url, boolean ghost) {
         if (url == null) return;
-        if (tabUrls.size() >= 5) {
-            if (tabUrls.contains(url)) { activeTab = tabUrls.indexOf(url); }
-            else { tabUrls.set(tabUrls.size() - 1, url); activeTab = tabUrls.size() - 1; }
-        } else if (!tabUrls.contains(url)) {
-            tabUrls.add(url);
-            activeTab = tabUrls.size() - 1;
-        } else {
-            activeTab = tabUrls.indexOf(url);
+        // v3.5.0.a — a normal tab that already exists just becomes active; a
+        // ghost URL ALWAYS opens a fresh ephemeral tab (never dedupes onto a
+        // normal tab — that would hand the ghost the normal tab's state).
+        if (!ghost && tabs.size() > 0) {
+            for (int i = 0; i < tabs.size(); i++) {
+                if (!tabs.get(i).ghost && tabs.get(i).url.equals(url)) {
+                    activeTab = i;
+                    rebuildTabs();
+                    syncGhostLane();
+                    return;
+                }
+            }
+        }
+        tabs.add(new Tab(url, ghost));
+        activeTab = tabs.size() - 1;
+        rebuildTabs();
+        syncGhostLane();
+    }
+
+    /** The webview that owns the visible lane RIGHT NOW (ghost or normal). */
+    private WebView activeWeb() {
+        return ghostLane && ghostWeb != null ? ghostWeb : web;
+    }
+
+    /**
+     * v3.5.0.a Phase 4 — THE GHOST LANE SYNC: called on every tab switch.
+     * Entering a ghost tab: build (once) the ephemeral ghost WebView, refuse
+     * cookies, hide the normal webview. Leaving: DESTROY the ghost renderer
+     * + sweep (cache, form data, session cookies) + restore the cookie lane.
+     */
+    private void syncGhostLane() {
+        boolean want = activeTab < tabs.size() && tabs.get(activeTab).ghost;
+        try {
+            if (want && ghostWeb == null) {
+                ghostWeb = buildGhostWebView();
+                webHost.addView(ghostWeb, new FrameLayout.LayoutParams(-1, -1));
+                Diag.i("ghost-tab", "ephemeral renderer created (DOM storage off, cookies refused)");
+            }
+            if (want) {
+                ghostLane = true;
+                try { web.onPause(); } catch (Throwable ignored) { }
+                web.setVisibility(View.GONE);
+                ghostWeb.setVisibility(View.VISIBLE);
+                try { ghostWeb.onResume(); } catch (Throwable ignored) { }
+                android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+                cm.setAcceptCookie(false);                       // the ONLY no-cookie lane
+                cm.setAcceptThirdPartyCookies(ghostWeb, false);
+            } else if (ghostLane) {
+                ghostLane = false;
+                sweepGhost();
+                web.setVisibility(View.VISIBLE);
+                try { web.onResume(); } catch (Throwable ignored) { }
+                android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+                cm.setAcceptCookie(true);                        // the persistent sign-in lane
+                cm.setAcceptThirdPartyCookies(web, true);
+                restoreCookieLane();
+            }
+        } catch (Throwable t) {
+            Diag.w("ghost-tab", "sync: " + t);
+            // TRAP #2: a throw mid-switch must still never strand the global
+            // CookieManager in the ghost (cookies-refused) state.
+            if (!ghostLane) restoreCookieLane();
+        }
+        pushTabsState();
+    }
+
+    /**
+     * THE GHOST SWEEP (called when the ghost lane ends): cache cleared with
+     * disk, form data cleared, SESSION cookies removed globally (they are
+     * transient by definition — the standard incognito tradeoff; PERSISTENT
+     * cookies of the signed-in normal tabs are NEVER touched), the ephemeral
+     * renderer paused + destroyed — its browsing history dies with it.
+     */
+    private void sweepGhost() {
+        try {
+            if (ghostWeb == null) return;
+            try { ghostWeb.stopLoading(); } catch (Throwable ignored) { }
+            try { ghostWeb.clearCache(true); } catch (Throwable ignored) { }
+            try { ghostWeb.clearFormData(); } catch (Throwable ignored) { }
+            try { android.webkit.CookieManager.getInstance()
+                    .removeSessionCookies(null); } catch (Throwable ignored) { }
+            try { ghostWeb.onPause(); } catch (Throwable ignored) { }
+            try { webHost.removeView(ghostWeb); } catch (Throwable ignored) { }
+            try { ghostWeb.destroy(); } catch (Throwable ignored) { }
+            ghostWeb = null;
+            Diag.i("ghost-tab", "ephemeral renderer swept + destroyed (cache/form/session cookies)");
+            Troubleshooter.record("BROWSER", "ghost tab closed — renderer swept + destroyed");
+        } catch (Throwable t) {
+            ghostWeb = null;
+            Diag.w("ghost-tab", "sweep: " + t);
+        } finally {
+            // TRAP #2 — the sweep is the LAST step of leaving the ghost lane,
+            // so the process-global cookie lane is restored HERE too (this is
+            // the path a ghost renderer crash takes, and the path where
+            // ghostWeb was already null — the old code restored nothing).
+            restoreCookieLane();
+        }
+    }
+
+    /**
+     * v3.5.0.a Phase 4 — THE EPHEMERAL GHOST WEBVIEW: the same hardening law
+     * as the normal view (no file/content access, mixed-content NEVER, popup
+     * refusal, clean Chrome-mobile UA, reader hooks) with the ISOLATION
+     * deltas: DOM storage + database DISABLED and cookies refused while this
+     * lane owns the browser.
+     */
+    private WebView buildGhostWebView() {
+        WebView w = new WebView(act);
+        w.setBackgroundColor(themedBackground());
+        WebSettings gs = w.getSettings();
+        gs.setJavaScriptEnabled(true);
+        gs.setDomStorageEnabled(false);          // no localStorage writes, ever
+        try { gs.setDatabaseEnabled(false); } catch (Throwable ignored) { }
+        gs.setLoadWithOverviewMode(true);
+        gs.setUseWideViewPort(true);
+        gs.setBuiltInZoomControls(false);
+        gs.setMediaPlaybackRequiresUserGesture(false);
+        gs.setAllowFileAccess(false);
+        gs.setAllowContentAccess(false);
+        if (Build.VERSION.SDK_INT >= 16) {
+            gs.setAllowFileAccessFromFileURLs(false);
+            gs.setAllowUniversalAccessFromFileURLs(false);
+        }
+        gs.setGeolocationEnabled(false);
+        gs.setSaveFormData(false);
+        if (Build.VERSION.SDK_INT >= 21) gs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        gs.setSupportMultipleWindows(true);
+        gs.setJavaScriptCanOpenWindowsAutomatically(false);
+        applyCleanUa(gs);
+        w.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                String us = u == null ? "" : String.valueOf(u);
+                if (LkSubFinder.isSubtitleDownload(us)) {
+                    captureSubtitle(us);        // a subtitle capture in ghost is fine
+                    return true;
+                }
+                if (AppPrefs.adBlock(prefs) && StreamSniffer.isAdOrTracker(us)) return true;
+                String scheme = u == null ? "" : (u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT));
+                if ("http".equals(scheme) || "https".equals(scheme)) return false;
+                if ("mailto".equals(scheme) || "tel".equals(scheme)) {
+                    try { act.startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Throwable ignored) { }
+                    return true;
+                }
+                return true;                     // file:// content:// intent:// refused
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+                try {
+                    Uri u = req.getUrl();
+                    String us = u == null ? "" : String.valueOf(u);
+                    if (AppPrefs.adBlock(prefs) && StreamSniffer.isAdOrTracker(us)) {
+                        return new WebResourceResponse("text/plain", "utf-8",
+                            new java.io.ByteArrayInputStream(new byte[0]));
+                    }
+                } catch (Throwable t) {
+                    Diag.w("web", "ghost sniff: " + t);
+                }
+                return null;
+            }
+            @Override public void onPageFinished(WebView v, String url) {
+                if (AppPrefs.readerDark(prefs)) {
+                    try {
+                        v.evaluateJavascript(
+                            "(function(){try{document.documentElement.style.colorScheme='dark';}catch(e){}})()", null);
+                    } catch (Throwable ignored) { }
+                }
+                v.evaluateJavascript(
+                    "(function(){var f=function(el){var s=el.currentSrc||el.src;if(!s)return;" +
+                    "window.SniJS&&window.SniJS.onVideo(String(s));};" +
+                    "document.addEventListener('play',function(e){f(e.target)},true);" +
+                    "document.addEventListener('loadedmetadata',function(e){f(e.target)},true);" +
+                    "var l=document.querySelectorAll('video,source');for(var i=0;i<l.length;i++)f(l[i]);})()", null);
+            }
+            @Override public boolean onRenderProcessGone(
+                    WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                Diag.w("ghost-tab", "renderer gone — sweeping the ghost lane");
+                // TRAP #2 — a crashed ghost renderer must not leave the
+                // signed-in normal lane cookie-starved.
+                ghostLane = false;
+                sweepGhost();
+                restoreCookieLane();
+                pushTabsState();
+                return true;
+            }
+        });
+        w.setWebChromeClient(new WebChromeClient() {
+            @Override public void onProgressChanged(WebView v, int newProgress) {
+                if (progress != null) {
+                    progress.setProgress(newProgress);
+                    progress.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
+                }
+            }
+            @Override public boolean onCreateWindow(WebView v, boolean d, boolean u2, android.os.Message r) {
+                return false;                    // the popup blocker applies to ghost too
+            }
+        });
+        w.addJavascriptInterface(new JsBridge(), "SniJS");
+        return w;
+    }
+
+    /** Load into whichever lane owns the browser right now. */
+    private void loadInLane(String url) {
+        WebView w = activeWeb();
+        if (w == null) return;
+        if (startPage != null && startPage.getVisibility() == View.VISIBLE) {
+            startPage.setVisibility(View.GONE);
+        }
+        w.loadUrl(url);
+    }
+
+    /** Switch the active tab (from the pill sheet or a tab chip). */
+    private void switchToTab(int idx) {
+        if (idx < 0 || idx >= tabs.size()) return;
+        activeTab = idx;
+        if (startPage != null) startPage.setVisibility(View.GONE);
+        rebuildTabs();
+        syncGhostLane();
+        loadInLane(tabs.get(idx).url);
+    }
+
+    /** Close one tab (the ghost renderer sweeps when the last ghost leaves). */
+    private void closeTab(int idx) {
+        if (idx < 0 || idx >= tabs.size()) return;
+        boolean wasGhost = tabs.get(idx).ghost;
+        tabs.remove(idx);
+        if (tabs.isEmpty()) {
+            // the last tab closed → the start page owns the screen again
+            if (ghostLane) { ghostLane = false; sweepGhost(); }
+            else restoreCookieLane();          // TRAP #2 — unconditional
+            activeTab = 0;
+            rebuildTabs();
+            showStartPage();
+            pushTabsState();
+            return;
+        }
+        if (activeTab >= tabs.size()) activeTab = tabs.size() - 1;
+        if (wasGhost && !tabs.get(activeTab).ghost) {
+            syncGhostLane();      // leaving the ghost lane sweeps its renderer
+        } else if (!tabs.get(activeTab).ghost) {
+            restoreCookieLane();               // TRAP #2 — unconditional
         }
         rebuildTabs();
+        loadInLane(tabs.get(activeTab).url);
+        pushTabsState();
+    }
+
+    /** Close every tab, sweeping any ghost lane, back to the start page. */
+    private void closeAllTabs() {
+        tabs.clear();
+        activeTab = 0;
+        if (ghostLane) { ghostLane = false; sweepGhost(); }
+        restoreCookieLane();                   // TRAP #2 — unconditional
+        rebuildTabs();
+        showStartPage();
+        pushTabsState();
     }
 
     private void rebuildTabs() {
+        // v3.5.0.a FIX (TRAP #1) — headless has NO Java tab strip: the Flutter
+        // chrome mirrors the model instead, so the push happens BEFORE the
+        // early return (this was the second half of the invisible-pill bug).
+        pushTabsState();
         if (tabStrip == null) return;
         tabStrip.removeAllViews();
-        for (int i = 0; i < tabUrls.size(); i++) {
-            final int idx = i;
-            TextView t = new TextView(act);
-            t.setText(hostLabel(tabUrls.get(i)));
-            t.setTextSize(10.5f);
-            t.setSingleLine(true);
-            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            t.setGravity(Gravity.CENTER_VERTICAL);
-            t.setPadding(dp(9), dp(5), dp(9), dp(5));
-            GradientDrawable g = new GradientDrawable();
-            boolean on = idx == activeTab;
-            g.setColor(on ? 0xFF1A2440 : 0xFF0E1526);
-            g.setCornerRadius(dp(9));
-            t.setBackground(g);
-            t.setTextColor(on ? 0xFFE2E8F0 : 0xFF94A3B8);
-            t.setOnClickListener(v -> {
-                activeTab = idx;
-                if (startPage != null) startPage.setVisibility(View.GONE);
-                web.loadUrl(tabUrls.get(idx));
-                rebuildTabs();
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
-            lp.rightMargin = dp(6);
-            tabStrip.addView(t, lp);
-        }
-        TextView plus = new TextView(act);
-        plus.setText("+");
-        plus.setTextSize(13f);
-        plus.setTextColor(0xFF94A3B8);
-        plus.setGravity(Gravity.CENTER);
-        plus.setPadding(dp(10), dp(4), dp(10), dp(4));
-        GradientDrawable pg = new GradientDrawable();
-        pg.setColor(0xFF0E1526);
-        pg.setCornerRadius(dp(9));
-        plus.setBackground(pg);
-        plus.setOnClickListener(v -> showStartPage());
-        tabStrip.addView(plus, new LinearLayout.LayoutParams(-2, -2));
+        // v3.5.0.a Phase 4 — THE COMPACT [N] TAB-COUNT PILL (the strip of
+        // per-tab chips is dead: one pill, the Mornye look, opens the sheet).
+        TextView pill = new TextView(act);
+        pill.setTextSize(12.5f);
+        pill.setTypeface(Typeface.DEFAULT_BOLD);
+        pill.setGravity(Gravity.CENTER);
+        pill.setSingleLine(true);
+        pill.setTextColor(0xFFE2E8F0);
+        pill.setPadding(dp(12), dp(6), dp(12), dp(6));
+        GradientDrawable g = new GradientDrawable();
+        boolean ghostActive = activeTab < tabs.size() && tabs.get(activeTab).ghost;
+        g.setColor(ghostActive ? 0xFF1A2440 : 0xFF0E1526);
+        g.setCornerRadius(dp(16));
+        g.setStroke(dp(1), ghostActive ? 0xFF38BDF8 : 0x33475569);
+        pill.setBackground(g);
+        pill.setText("[" + tabs.size() + "] " + Chrome.pick(
+                ghostActive ? "අවත්‍යාව්‍ය · Ghost" : "ටැබ්"));
+        pill.setContentDescription("Open the tab switcher, " + tabs.size() + " tabs");
+        pill.setOnClickListener(v -> showTabSheet());
+        tabStrip.addView(pill, new LinearLayout.LayoutParams(-2, -2));
+        tabPill = pill;
+        // v3.5.0.a Phase 4 — the FULL-SCREEN toggle rides next to the pill:
+        // 1 tap hides the whole browser chrome (the edge pill restores it).
+        TextView fs = new TextView(act);
+        fs.setTextSize(12.5f);
+        fs.setGravity(Gravity.CENTER);
+        fs.setTextColor(0xFF94A3B8);
+        fs.setPadding(dp(10), dp(6), dp(10), dp(6));
+        GradientDrawable fg = new GradientDrawable();
+        fg.setColor(0xFF0E1526);
+        fg.setCornerRadius(dp(16));
+        fs.setBackground(fg);
+        fs.setText(browserFullscreen ? "Exit full" : "Full");
+        fs.setContentDescription("Toggle full-screen browser");
+        fs.setOnClickListener(v -> toggleBrowserFullscreen());
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-2, -2);
+        flp.leftMargin = dp(6);
+        tabStrip.addView(fs, flp);
         UiFonts.applyTree(tabStrip, prefs);
+    }
+
+    /**
+     * v3.5.0.a Phase 4 — THE TAB-SWITCHER SHEET: + New Tab · + New Ghost
+     * Tab · every tab as a row (ghost rows badged) · close tab · close all.
+     */
+    private void showTabSheet() {
+        ThemeEngine.Palette p = ThemeEngine.palette(AppPrefs.themeMode(prefs), 0,
+            AppPrefs.accent(prefs), AppPrefs.accentHex(prefs), AppPrefs.cardRadius(prefs));
+        LinearLayout body = new LinearLayout(act);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(20), dp(6), dp(20), dp(8));
+        body.addView(UiSheet.header(act, p, "Tabs",
+            Chrome.pick("ටැබ් · unlimited · ghost isolation")), new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout actions = new LinearLayout(act);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView newTab = new TextView(act);
+        newTab.setText("+ New Tab");
+        newTab.setTextColor(0xFF7DD3FC);
+        newTab.setTextSize(13f);
+        newTab.setPadding(dp(10), dp(8), dp(10), dp(8));
+        newTab.setOnClickListener(v -> { addTab(homeUrlFor(prefs), false); showStartPage(); });
+        actions.addView(newTab, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView newGhost = new TextView(act);
+        newGhost.setText("+ New Ghost Tab");
+        newGhost.setTextColor(0xFF38BDF8);
+        newGhost.setTextSize(13f);
+        newGhost.setPadding(dp(10), dp(8), dp(10), dp(8));
+        newGhost.setOnClickListener(v -> addTab(homeUrlFor(prefs), true));
+        actions.addView(newGhost, new LinearLayout.LayoutParams(0, -2, 1f));
+        body.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+        for (int i = 0; i < tabs.size(); i++) {
+            final int idx = i;
+            Tab t = tabs.get(i);
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = new TextView(act);
+            label.setText((t.ghost ? "Ghost · " : "") + hostLabel(t.url));
+            label.setTextSize(13f);
+            label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            label.setTextColor(idx == activeTab ? 0xFF7DD3FC : 0xFFE2E8F0);
+            label.setPadding(dp(8), dp(10), dp(8), dp(10));
+            GradientDrawable rg = new GradientDrawable();
+            rg.setColor(idx == activeTab ? 0xFF1A2440 : 0xFF0E1526);
+            rg.setCornerRadius(dp(10));
+            row.setBackground(rg);
+            row.setOnClickListener(v -> switchToTab(idx));
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView close = new TextView(act);
+            close.setText("Close");
+            close.setTextColor(0xFF94A3B8);
+            close.setTextSize(14f);
+            close.setPadding(dp(10), dp(8), dp(10), dp(8));
+            close.setContentDescription("Close tab " + hostLabel(t.url));
+            close.setOnClickListener(v -> closeTab(idx));
+            row.addView(close, new LinearLayout.LayoutParams(-2, -2));
+            body.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        TextView closeAll = new TextView(act);
+        closeAll.setText("Close all tabs");
+        closeAll.setTextColor(0xFFF87171);
+        closeAll.setTextSize(13f);
+        closeAll.setPadding(dp(8), dp(10), dp(8), dp(10));
+        closeAll.setOnClickListener(v -> closeAllTabs());
+        body.addView(closeAll, new LinearLayout.LayoutParams(-1, -2));
+        UiSheet.show(act, p, prefs, body, 64, null);
+    }
+
+    // ── v3.5.0.a Phase 4 — THE BROWSER FULL-SCREEN TOGGLE ─────────────────────
+
+    /**
+     * The 1-tap Full-Screen toggle (K_BROWSER_FULLSCREEN): the omnibar + tab
+     * pill + suggestions fold away, BOTH system bars hide (immersive sticky),
+     * and a translucent edge pill stays reachable to restore the chrome — the
+     * webpage fills 100% of the screen.
+     */
+    private void toggleBrowserFullscreen() {
+        browserFullscreen = !browserFullscreen;
+        prefs.edit().putBoolean(AppPrefs.K_BROWSER_FULLSCREEN, browserFullscreen).apply();
+        applyBrowserFullscreen();
+    }
+
+    private void applyBrowserFullscreen() {
+        try {
+            int chrome = browserFullscreen ? View.GONE : View.VISIBLE;
+            if (omnibar != null) omnibar.setVisibility(chrome);
+            if (tabStrip != null) tabStrip.setVisibility(chrome);
+            if (suggestBox != null) suggestBox.setVisibility(View.GONE);
+            if (fullscreenExitPill != null) {
+                fullscreenExitPill.setVisibility(browserFullscreen ? View.VISIBLE : View.GONE);
+            }
+            try {
+                act.getWindow().getDecorView().setSystemUiVisibility(browserFullscreen
+                    ? (View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                       | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+                    : 0);
+            } catch (Throwable t) {
+                Diag.w("web", "fullscreen ui: " + t);
+            }
+            rebuildTabs();
+            pushTabsState();       // TRAP #1 — the Flutter shell mirrors this
+            Diag.i("web", "browser full-screen " + (browserFullscreen ? "ON" : "OFF"));
+        } catch (Throwable t) {
+            Diag.w("web", "fullscreen: " + t);
+        }
+    }
+
+    /** The translucent edge exit pill (built once in buildUi, hidden by default). */
+    private TextView buildFullscreenExitPill() {
+        TextView pill = new TextView(act);
+        pill.setText("Exit");
+        pill.setTextSize(15f);
+        pill.setTextColor(0xCCFFFFFF);
+        pill.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0x6614202B);
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(dp(1), 0x66FFFFFF);
+        pill.setBackground(bg);
+        pill.setPadding(dp(12), dp(7), dp(12), dp(7));
+        pill.setVisibility(View.GONE);
+        pill.setContentDescription("Exit browser full-screen");
+        pill.setOnClickListener(v -> {
+            browserFullscreen = false;
+            prefs.edit().putBoolean(AppPrefs.K_BROWSER_FULLSCREEN, false).apply();
+            applyBrowserFullscreen();
+        });
+        return pill;
     }
 
     private static String hostLabel(String url) {
@@ -1266,17 +1989,23 @@ public class WebBrowserView extends FrameLayout {
         toast("Add sites in Customize → Browser → Custom links");
     }
 
-    void reload() { try { web.reload(); } catch (Throwable ignored) { } }
+    void reload() { try { activeWeb().reload(); } catch (Throwable ignored) { } }
 
     /** Back handling: TRUE when the browser consumed it (MainActivity asks). */
     public boolean goBack() {
         try {
-            if (web.canGoBack()) { web.goBack(); return true; }
+            WebView w = activeWeb();
+            if (w != null && w.canGoBack()) { w.goBack(); return true; }
         } catch (Throwable ignored) { }
         return false;
     }
 
-    public void forward() { try { if (web.canGoForward()) web.goForward(); } catch (Throwable ignored) { } }
+    public void forward() {
+        try {
+            WebView w = activeWeb();
+            if (w != null && w.canGoForward()) w.goForward();
+        } catch (Throwable ignored) { }
+    }
 
     // ── the ⋮ menu ─────────────────────────────────────────────────────────────
 
@@ -1296,7 +2025,7 @@ public class WebBrowserView extends FrameLayout {
         UiGroup.row(act, g, p, prefs, R.drawable.ic_desktop, "Desktop mode",
             AppPrefs.webDesktopUa(prefs) ? "On" : "Off", null, false, v -> {
                 prefs.edit().putBoolean(AppPrefs.K_WEB_DESKTOP_UA, !AppPrefs.webDesktopUa(prefs)).apply();
-                web.getSettings().setUserAgentString(effectiveUa());
+                applyCleanUa(web.getSettings());
                 toast(AppPrefs.webDesktopUa(prefs) ? "Desktop mode ON" : "Mobile mode ON");
                 reload();
             });
@@ -1315,6 +2044,18 @@ public class WebBrowserView extends FrameLayout {
         UiGroup.divider(act, g, p, prefs);
         UiGroup.row(act, g, p, prefs, R.drawable.ic_nav_home, "Browser home", null, null, false,
             v -> showStartPage());
+        // v3.5.0.a Phase 4 — MANAGE WEBSITE & GOOGLE SIGN-IN: the clean entry
+        // (the same one the Flutter Settings page opens): Google Sign-In in a
+        // NORMAL persistent tab — cookies persist, YouTube/Google/streaming
+        // logins survive restarts, zero password storage in the app.
+        UiGroup.divider(act, g, p, prefs);
+        UiGroup.row(act, g, p, prefs, R.drawable.ic_globe, "Manage Website & Google Sign-In",
+            null, null, false, v -> {
+                // a NORMAL tab, never ghost: sign-in state must persist
+                addTab("https://accounts.google.com/", false);
+                loadInLane("https://accounts.google.com/");
+                toast("Sign in once — the login persists in this browser");
+            });
         UiGroup.divider(act, g, p, prefs);
         UiGroup.row(act, g, p, prefs, R.drawable.ic_close, "Clear cache & cookies",
             null, null, false, v -> clearWebData());
@@ -1348,6 +2089,7 @@ public class WebBrowserView extends FrameLayout {
                 if (q.isEmpty()) return;
                 try {
                     web.findAllAsync(q);
+                    if (ghostWeb != null) try { ghostWeb.findAllAsync(q); } catch (Throwable ignored) { }
                 } catch (Throwable t) {
                     Diag.w("web", "find: " + t);
                 }
@@ -1359,7 +2101,14 @@ public class WebBrowserView extends FrameLayout {
     /** Clear the WebView's own storage - never the app's settings. */
     private void clearWebData() {
         try {
-            android.webkit.CookieManager.getInstance().removeAllCookies(null);
+            // v3.5.0.a FIX (TRAP #2) — NEVER removeAllCookies: that nuked the
+            // persistent Google/YouTube sign-in every time the user cleared the
+            // cache. The user-facing action now drops SESSION cookies only
+            // (persistent logins survive, exactly like a browser "clear cache").
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            cm.removeSessionCookies(null);
+            try { cm.flush(); } catch (Throwable ignored) { }
+            restoreCookieLane();
             android.webkit.WebStorage.getInstance().deleteAllData();
             web.clearCache(true);
             web.clearHistory();
@@ -1864,7 +2613,13 @@ public class WebBrowserView extends FrameLayout {
 
     // ── lifecycle ──────────────────────────────────────────────────────────────
 
-    public void onPauseWeb() { try { web.onPause(); } catch (Throwable ignored) { } }
+    public void onPauseWeb() {
+        try { web.onPause(); } catch (Throwable ignored) { }
+        try { ghostWeb.onPause(); } catch (Throwable ignored) { }
+        // v3.5.0.a Phase 4 — the persistent sign-in lane: flush the cookie
+        // jar on pause too (a kill from background keeps every login).
+        try { android.webkit.CookieManager.getInstance().flush(); } catch (Throwable ignored) { }
+    }
     public void onResumeWeb() { try { web.onResume(); rebuildStartPage(); } catch (Throwable ignored) { } }
 
     // ══ v3.5.0 — THE DEEP-FREEZE (Blueprint A1/B1/B2/B8/B9 + Guardrail #6) ═══
@@ -1888,6 +2643,11 @@ public class WebBrowserView extends FrameLayout {
     public void freezeDeep() {
         try { web.stopLoading(); } catch (Throwable ignored) { }
         try { web.onPause(); } catch (Throwable ignored) { }
+        // v3.5.0.a Phase 4 — the ghost renderer freezes with the normal one
+        // (pauseTimers is process-global anyway; the per-instance pauses make
+        // both renderers idle — Guardrail #6's ref-count law is untouched).
+        try { if (ghostWeb != null) ghostWeb.stopLoading(); } catch (Throwable ignored) { }
+        try { if (ghostWeb != null) ghostWeb.onPause(); } catch (Throwable ignored) { }
         synchronized (TIMER_GATE) {
             activeVisibleCount = Math.max(0, activeVisibleCount - 1);
             if (activeVisibleCount == 0 && !timersPaused) {
@@ -1918,6 +2678,7 @@ public class WebBrowserView extends FrameLayout {
             }
         }
         try { web.onResume(); } catch (Throwable ignored) { }
+        try { if (ghostWeb != null && ghostLane) ghostWeb.onResume(); } catch (Throwable ignored) { }
         try { web.evaluateJavascript(
             "try{document.querySelectorAll('video,audio').forEach(function(v){try{if(v.autoplay)v.play()}catch(e){}})}catch(e){}", null);
         } catch (Throwable ignored) { }
@@ -1976,6 +2737,9 @@ public class WebBrowserView extends FrameLayout {
             web.removeAllViews();
             web.destroy();
         } catch (Throwable ignored) { }
+        // v3.5.0.a Phase 4 — a live ghost lane dies WITH the instance (the
+        // ephemeral renderer is swept + destroyed here too — zero residue).
+        try { if (ghostLane || ghostWeb != null) sweepGhost(); } catch (Throwable ignored) { }
         // v3.5.0 — B8: the static leak reference dies WITH the instance (the
         // destroyed-context leak across renderer rebuilds is structurally gone).
         if (androidAppView == this) androidAppView = null;
