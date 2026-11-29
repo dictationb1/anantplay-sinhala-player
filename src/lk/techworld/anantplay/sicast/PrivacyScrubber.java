@@ -213,6 +213,14 @@ public final class PrivacyScrubber {
         + "=[^&\\s#'\"<>]+");
     private static final Pattern KV_SECRET = Pattern.compile(
         "(?i)\\b(cookie|set-cookie|x-api-key|api[-_]?key|jwt|bearer)(\\s*[:=]\\s*)([^\\s,;\"'&)]+)");
+    /**
+     * v3.5.0.a Phase 5 — THE BYOK GEMINI KEY LANE: the K_GEMINI_API_KEY wire
+     * name ("geminiApiKey=…" / the prefs dump "geminiApiKey : …") is redacted
+     * EXPLICITLY (the value itself is also caught by GOOGLE_KEY's AIza shape
+     * — belt and braces: neither the name nor the value ever survives a log).
+     */
+    private static final Pattern GEMINI_BYOK = Pattern.compile(
+        "(?i)(geminiApiKey\\s*[:=]\\s*)(\\S+)");
 
     // ── 4. SSID + local storage paths ─────────────────────────────────────────
 
@@ -299,6 +307,9 @@ public final class PrivacyScrubber {
         String out = AUTH_HEADER.matcher(text).replaceAll("$1" + REDACTED);
         out = JWT.matcher(out).replaceAll(REDACTED);
         out = GOOGLE_KEY.matcher(out).replaceAll(REDACTED);
+        // v3.5.0.a Phase 5 — the BYOK Gemini key never survives a log line.
+        out = GEMINI_BYOK.matcher(out).replaceAll(mr ->
+            mr.group(1) + REDACTED);
         out = QUERY_SECRET.matcher(out).replaceAll(mr -> mr.group(1) + "=" + REDACTED);
         out = KV_SECRET.matcher(out).replaceAll(mr ->
             mr.group(1) + mr.group(2) + Diag.mask(mr.group(3)));
@@ -372,6 +383,10 @@ public final class PrivacyScrubber {
         l.add("Cookie: session=abc123");
         l.add("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c");
         l.add("AIzaSyD-1234567890abcdefghijklmnopqrstuv");
+        // v3.5.0.a Phase 5 — the BYOK Gemini key shapes (name=value in a prefs
+        // dump, the raw AIza value, the header lane).
+        l.add("geminiApiKey=AIzaSyBYOK-test-key-abcdefghijklmnopqrst");
+        l.add("geminiApiKey : AIzaSyBYOK-test-key-abcdefghijklmnopqrst");
         l.add("?token=secret123");
         l.add("/storage/emulated/0/Movies/private.mp4");
         l.add("Build.MODEL=24117RN76G");

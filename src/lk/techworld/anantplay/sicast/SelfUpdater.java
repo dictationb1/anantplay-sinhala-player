@@ -627,7 +627,7 @@ public final class SelfUpdater {
      *  contract table; v3.4.6.h no longer gates resume checks on it — the
      *  narrow up-to-date + same-network + 60 s dedupe above is the only
      *  throttle, so a phone that comes back online re-checks immediately). */
-    static final long RESUME_RECHECK_MS = 5 * 60 * 1000L;
+    static final long RESUME_RECHECK_MS = 2 * 60 * 1000L;   // v3.5.0.a — the letter-patch detection window (was 5 min)
 
     /**
      * WARM RESUME: called from MainActivity.onResume() on EVERY foreground
@@ -760,13 +760,14 @@ public final class SelfUpdater {
     /** v3.4.6.j — LAW #3 Step 1: the bounded 90-second install-permission
      *  watcher. Started the moment the Unknown-Sources settings page opens
      *  from the Update Now flow; polls canRequestPackageInstalls() every
-     *  400 ms off the main thread for at most 90 s (225 ticks — the whole
-     *  HyperOS Danger-warning countdown fits with margin), and the INSTANT
-     *  the grant lands it flips PENDING_AWAITING_PERMISSION off, snaps the
-     *  app back to the front through the BAL-allowed lane (the ESET-style
-     *  instant return), and resumes the install — no manual re-tap, no dead
-     *  waiting. Idempotent: a second start while one watcher is live is a
-     *  no-op. */
+     *  150 ms off the main thread for at most 90 s (v3.5.0.a — tightened
+     *  from 400 ms: 600 ticks over the 90 s window — the instant-return
+     *  contract; the whole HyperOS Danger-warning countdown fits with
+     *  margin), and the INSTANT the grant lands it flips
+     *  PENDING_AWAITING_PERMISSION off, snaps the app back to the front
+     *  through the BAL-allowed lane (the ESET-style instant return), and
+     *  resumes the install — no manual re-tap, no dead waiting. Idempotent:
+     *  a second start while one watcher is live is a no-op. */
     private static volatile boolean installWatcherActive;
 
     static void watchInstallPermission(Context c) {
@@ -792,7 +793,7 @@ public final class SelfUpdater {
                         resumePendingInstall(app);
                         break;
                     }
-                    Thread.sleep(400);
+                    Thread.sleep(150);
                 }
             } catch (Throwable t) {
                 Diag.w("selfupd", "install watcher: " + t);

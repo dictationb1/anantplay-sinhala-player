@@ -31,6 +31,17 @@ final class ScrubBar extends View {
         void onScrubEnd(long positionMs);
     }
 
+    /**
+     * v3.5.0.a Phase 3 — the A-B LOOP LONG-PRESS lane: a 500 ms still press
+     * on the seekbar (no movement beyond the 24dp slop) fires
+     * {@code onLongPress} and CANCELS the scrub (the finger never scrubbed a
+     * preview, so the playhead is exactly where it was) — the host arms the
+     * A-B loop there.
+     */
+    interface LongPress {
+        void onLongPress();
+    }
+
     private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint buffer = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint played = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -41,6 +52,9 @@ final class ScrubBar extends View {
     private boolean dragging;
     private float downX, downY;
     private Listener listener;
+    private LongPress longPress;
+    private Runnable longPressArm;          // the 500 ms still-press detector
+    private boolean longPressed;           // a long-press fired for this gesture
 
     private final int accent, bufferedColor, trackColor;
     private final float density;
@@ -59,6 +73,15 @@ final class ScrubBar extends View {
     }
 
     void setListener(Listener l) { listener = l; }
+
+    /** v3.5.0.a Phase 3 — the still-press hook (A-B loop arming). */
+    void setLongPress(LongPress l) { longPress = l; }
+
+    private void cancelLongPressArm() {
+        if (longPressArm != null) removeCallbacks(longPressArm);
+    }
+
+    private static final long LONG_PRESS_MS = 500;
 
     void setDuration(long ms) {
         durationMs = Math.max(1, ms);
@@ -118,18 +141,42 @@ final class ScrubBar extends View {
                 downX = e.getX();
                 downY = e.getY();
                 dragging = true;
+                longPressed = false;
                 seekToX(e.getX());
                 if (listener != null) listener.onScrubStart();
                 getParent().requestDisallowInterceptTouchEvent(true);
+                // v3.5.0.a Phase 3 — arm the A-B long-press: a 500 ms still
+                // press cancels the scrub and fires the host's loop armer.
+                if (longPress != null && longPressArm == null) {
+                    longPressArm = () -> {
+                        longPressArm = null;
+                        if (!dragging) return;
+                        dragging = false;
+                        longPressed = true;
+                        cancelLongPressArm();
+                        invalidate();
+                        try { longPress.onLongPress(); } catch (Throwable ignored) { }
+                    };
+                    postDelayed(longPressArm, LONG_PRESS_MS);
+                }
                 return true;
             case MotionEvent.ACTION_MOVE:
                 // 24dp vertical slop: a finger that drifts still scrubs instead of cancelling
+                if (Math.abs(e.getY() - downY) >= 24 * density
+                        || Math.abs(e.getX() - downX) > 8 * density) {
+                    cancelLongPressArm();   // it became a real scrub — no loop arm
+                }
+                if (longPressed) return true;   // the gesture already fired its action
                 if (Math.abs(e.getY() - downY) < 24 * density) seekToX(e.getX());
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                cancelLongPressArm();
+                longPressArm = null;
+                boolean wasLongPress = longPressed;
+                longPressed = false;
                 dragging = false;
-                if (listener != null) listener.onScrubEnd(positionMs);
+                if (listener != null && !wasLongPress) listener.onScrubEnd(positionMs);
                 invalidate();
                 getParent().requestDisallowInterceptTouchEvent(false);
                 return true;

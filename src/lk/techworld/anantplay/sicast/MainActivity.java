@@ -1303,6 +1303,25 @@ public class MainActivity extends FlutterActivity {
             } else if ("openOfficial".equals(m)) {
                 Miui.openAnantPlay(this);
                 result.success(true);
+            } else if ("openOfficialAppInfo".equals(m)) {
+                // v3.5.0.a — THE OFFICIAL ANANTPLAY PiP OVERLAY KILLER
+                // (video_3 03:26): a 1-tap helper that opens official
+                // AnantPlay's (me.champdev.weblock) Android App Info screen,
+                // where the user turns its floating red Cast PiP box off in
+                // two taps (Notifications/Display over other apps → Off).
+                // ZERO fork, ZERO vendored weblock code (Law #1) — this only
+                // launches the OS's own details screen for the package.
+                try {
+                    android.content.Intent i = new android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", "me.champdev.weblock", null));
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                    result.success(true);
+                } catch (Throwable t) {
+                    Diag.w("cast", "openOfficialAppInfo: " + t);
+                    result.success(false);
+                }
             } else if ("openOfficialWithCoach".equals(m)) {
                 // v3.4.6.j — THE GUIDED ANANTPLAY SETUP COACH (video_5): start
                 // the floating overlay (System Alert Window — ZERO
@@ -1601,20 +1620,20 @@ public class MainActivity extends FlutterActivity {
                     pushOnboardingStatus();
                     return;
                 }
-                if (permissionWatchTicks >= 450) {       // 90 s bounded lifetime (450 × 200 ms)
+                if (permissionWatchTicks >= 600) {       // 90 s bounded lifetime (600 × 150 ms)
                     stopOverlayWatcher();
                     return;
                 }
-                // v3.4.6.m — 200 ms poll (was 400 ms): the user's grant of
-                // "Install unknown apps" / "Display over other apps" / "Battery
-                // Unrestricted" now snaps the shell back within < 300 ms
-                // (Part_0.01 04:20's 3–4 s dead wait killed).
-                main.postDelayed(this, 200);
+                // v3.5.0.a — 150 ms poll (was 200 ms): the real-phone Install
+                // unknown apps round trip (video_3) snaps the shell back within
+                // ~150 ms of the toggle flipping — the ESET-class instant
+                // return, with the BAL relaunch firing the same frame.
+                main.postDelayed(this, 150);
             }
         };
-        // v3.4.6.m — 200 ms poll: instant permission auto-return (≤ 300 ms after
+        // v3.5.0.a — 150 ms poll: instant permission auto-return (≤ 150 ms after
         // the grant flips on a normal Android 16 build).
-        main.postDelayed(permissionWatcher, 200);
+        main.postDelayed(permissionWatcher, 150);
     }
 
     private void stopOverlayWatcher() {
@@ -1839,6 +1858,56 @@ public class MainActivity extends FlutterActivity {
                 String url = call.argument("url");
                 pushShellRoute("web", url == null ? "" : url, "", "", false, 0L);
                 result.success(true);
+            } else if ("tabsState".equals(call.method)) {
+                // v3.5.0.a FIX (TRAP #1) — the Flutter chrome's reconcile pull:
+                // the BrowserScreen asks for the truth on mount/resume instead
+                // of assuming the native push already arrived.
+                WebBrowserView v = browserView;
+                result.success(v == null ? "" : v.uiTabsJson());
+            } else if ("openGoogleSignIn".equals(call.method)) {
+                // v3.5.0.a FIX (TRAP #1b) — Settings → Browser & Privacy →
+                // "Manage Website & Google Sign-In": open accounts.google.com
+                // in a NORMAL PERSISTENT tab of the LIVE browser lane. In the
+                // old headless build this opened a Java tab the user could not
+                // see; now it switches to the Browser tab, creates the normal
+                // tab, restores the cookie lane and shows the page.
+                openBrowserTabFromNative("https://accounts.google.com/");
+                result.success(true);
+            } else if ("setBrowserFullscreen".equals(call.method)) {
+                // v3.5.0.a FIX (TRAP #1c) — the Flutter full-screen toggle:
+                // true full-screen (immersive system bars + the native edge
+                // exit pill) PLUS the Flutter shell hiding its own bottom bar
+                // and browser chrome. The pref is the single source of truth.
+                Boolean on = call.argument("on");
+                boolean want = on != null ? on
+                        : !AppPrefs.browserFullscreen(prefs);
+                prefs.edit().putBoolean(AppPrefs.K_BROWSER_FULLSCREEN, want).apply();
+                WebBrowserView v = browserView;
+                if (v != null) v.uiApplyFullscreen(want);
+                pushBrowserTabs(v == null ? "" : v.uiTabsJson());
+                result.success(want);
+            } else if ("newTab".equals(call.method)) {
+                WebBrowserView v = browserView;
+                if (v != null) v.uiNewTab();
+                result.success(v != null);
+            } else if ("newGhostTab".equals(call.method)) {
+                WebBrowserView v = browserView;
+                if (v != null) v.uiNewGhostTab();
+                result.success(v != null);
+            } else if ("switchTab".equals(call.method)) {
+                WebBrowserView v = browserView;
+                Integer idx = call.argument("index");
+                if (v != null && idx != null) v.uiSwitchTab(idx);
+                result.success(v != null);
+            } else if ("closeTab".equals(call.method)) {
+                WebBrowserView v = browserView;
+                Integer idx = call.argument("index");
+                if (v != null && idx != null) v.uiCloseTab(idx);
+                result.success(v != null);
+            } else if ("closeAllTabs".equals(call.method)) {
+                WebBrowserView v = browserView;
+                if (v != null) v.uiCloseAllTabs();
+                result.success(v != null);
             } else if ("loadNative".equals(call.method)) {
                 // v3.4.6.c — load a URL inside the ATTACHED browser
                 // PlatformView (the Browser tab's own omnibar handoffs).
@@ -1913,6 +1982,52 @@ public class MainActivity extends FlutterActivity {
         }
     }
 
+    /**
+     * v3.5.0.a FIX (TRAP #1) — THE TAB-STATE PUMP: the headless WebBrowserView
+     * hands its live model here; it rides the SAME shell event channel the
+     * sniff/yt routes already use (t = 'browserTabs'), so the BrowserScreen's
+     * single existing subscription receives it — no second stream, no fan-out.
+     */
+    private void pushBrowserTabs(String json) {
+        if (json == null || json.isEmpty()) return;
+        final EventChannel.EventSink s = shellSink;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("t", "browserTabs");
+        m.put("url", json);
+        if (s != null) {
+            main.post(() -> { try { s.success(m); } catch (Throwable ignored) { } });
+        }
+        // A tab-state frame is LIVE STATE, never a queued user action: if the
+        // shell has not subscribed yet it PULLS the truth on mount
+        // (browserTabsState). Deliberately NOT written to pendingRoute — that
+        // single slot carries a real cast/play handoff and must never be
+        // overwritten by chrome traffic.
+    }
+
+    /**
+     * v3.5.0.a FIX (TRAP #1b) — open a URL in a NORMAL persistent browser tab
+     * and bring the user to the Browser tab. Shared by the Google sign-in row
+     * and any native handoff that must land on the LIVE lane (never the dead
+     * Java screen the headless build no longer shows).
+     */
+    private void openBrowserTabFromNative(String url) {
+        main.post(() -> {
+            try {
+                WebBrowserView v = browserView;
+                if (v != null) {
+                    v.uiRestoreCookieLane();       // TRAP #2 — persistent lane first
+                    v.uiNewTabAt(url);
+                } else {
+                    // The Browser tab was never mounted: route the shell there
+                    // with the URL; the PlatformView loads it on creation.
+                    pushShellRoute("web", url, "", "", false, 0L);
+                }
+            } catch (Throwable t) {
+                Diag.w("browser", "native tab: " + t);
+            }
+        });
+    }
+
     // ── the Browser tab's native PlatformView (anantplay/webview) ────────────
 
     /** The one attached browser view (null while the Browser tab is offstage). */
@@ -1954,6 +2069,15 @@ public class MainActivity extends FlutterActivity {
                                 final WebBrowserView v = new WebBrowserView(
                                     MainActivity.this, PLATFORM_VIEW_HEADLESS);
                                 browserView = v;
+                                // v3.5.0.a FIX (TRAP #1) — THE VISIBILITY FIX:
+                                // headless mode omits 100% of the Java chrome
+                                // (no [N] pill, no tab sheet, no full-screen
+                                // pill), so the view now pushes its live tab /
+                                // ghost / full-screen model to the Flutter
+                                // BrowserScreen, which renders the controls the
+                                // user actually sees and taps.
+                                try { v.setHost(tabsJson -> pushBrowserTabs(tabsJson)); }
+                                catch (Throwable t) { Diag.w("browser", "host: " + t); }
                                 if (args instanceof Map) {
                                     Object url = ((Map<?, ?>) args).get("url");
                                     if (url instanceof String && !((String) url).isEmpty()) {

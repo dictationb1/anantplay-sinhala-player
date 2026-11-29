@@ -8,15 +8,15 @@
 // v3.4.6.m silent-glass-player contracts · N the v3.5.0 deep-optimization
 // contracts — 90 live probes) with
 // live progress, PLUS the Dart layer (H — 14 live Flutter UI audits executed
-// inside Dart against the live AppState & AnantPlayBridge hubs, ids 91–104 —
+// inside Dart against the live AppState & AnantPlayBridge hubs, ids 105–120 —
 // v3.4.6.h grew the Dart layer from 8 to 14 audits: live Light/AMOLED theme
 // integrity, the Material You interlock, the 4 subtitle fonts, the semantic
 // icon registry and the zero-uncaught-error session check).
-// The merged run is 104 unique sequential ids (1..104) across 12 domains (90
+// The merged run is 120 unique sequential ids (1..120) across 14 domains (104
 // native A–G, I, K, M + the v3.5.0 Domain N, plus 14 Dart H). The id history:
 // the native Domain I (the nine video-audit fix contracts) owns 65–73, Domain
 // K owns 74–78, Domain M owns 79–84, and v3.5.0's Domain N owns 85–90 — so the
-// Dart layer starts at 91 and ends at 104 — zero duplicate ids, zero gaps.
+// Dart layer starts at 105 and ends at 120 — zero duplicate ids, zero gaps.
 // The merged verdict highlights EVERY
 // FAIL ✗ at the very top of the report — nothing is ever hidden — and the
 // full privacy-safe report is copied to the clipboard AUTOMATICALLY
@@ -55,11 +55,11 @@ class _HelpScreenState extends State<HelpScreen> {
   String _report = '';
   StreamSubscription<dynamic>? _probeSub;
   StreamSubscription<Map<dynamic, dynamic>>? _progressSub;
-  /// The live progress counter (n of 104 probes — 90 native: the 69 through
+  /// The live progress counter (n of 120 probes — 104 native: the 69 through
   /// v3.4.6.h, the 9 v3.4.6.i Domain I video-audit probes, the 5 v3.4.6.k
   /// Domain K silent-update probes, the 6 v3.4.6.m Domain M silent-glass-player
   /// probes and the 6 v3.5.0 Domain N deep-optimization probes) plus the
-  /// 14 Dart-layer audits, ids 91..104 — 1..104 with zero gaps).
+  /// 16 Dart-layer audits, ids 105..120 — 1..120 with zero gaps).
   int _done = 0;
   final Map<String, bool> _expanded = {};
   /// v3.4.6.e — the watchdog Timer (owned; cancelled in dispose).
@@ -182,7 +182,7 @@ class _HelpScreenState extends State<HelpScreen> {
     // The native layer is COMPLETE: render its domain cards + auto-copy the
     // report IMMEDIATELY (the native verdict already stands and must never be
     // gated behind the Dart round-trips), THEN run the 8 live Dart audits
-    // (Domain H, ids 91–104) and merge them in as they land.
+    // (Domain H, ids 105–120) and merge them in as they land.
     // v3.4.6.i — ONE TOAST AT THE VERY END (Law #2): the intermediate
     // auto-copy (the native-layer landing) is SILENT — no mid-run
     // `8/10`/`21/24`-style snackbar; the ONE completion banner fires only
@@ -196,8 +196,8 @@ class _HelpScreenState extends State<HelpScreen> {
     try {
       final scope = AppState.of(context).scope;
       // v3.4.6.g — the Dart layer streams into the SAME live step-by-step feed
-      // as the native probes, so the ticker covers all 104 unique sequential ids
-      // (▶ Checking #91 … → ✓ #91 PASS) and the counter climbs 90 → 104. Zero
+      // as the native probes, so the ticker covers all 120 unique sequential ids
+      // (▶ Checking #105 … → ✓ #105 PASS) and the counter climbs 104 → 120. Zero
       // duplicate ids, zero overwritten rows.
       dartLayer = await DartLayerAuditor.run(
         scope,
@@ -413,13 +413,13 @@ class _HelpScreenState extends State<HelpScreen> {
             child: _ActionCard(
               icon: mornyeIconFor(Icons.health_and_safety_rounded),
               title: _running
-                  ? 'Running 104 deep feature probes… $_done/104'
+                  ? 'Running 120 deep feature probes… $_done/120'
                   : _ranOnce || total > 0
                       ? 'Run full app troubleshoot again'
                       : 'Run full app troubleshoot',
               subtitle: _running
                   ? 'Live audit of every feature — settings are restored after.'
-                  : 'Every feature · 90 native + 14 Dart-layer probes · 11 domains · honest results.',
+                  : 'Every feature · 104 native + 16 Dart-layer probes · 13 domains · honest results.',
               onTap: _running ? null : _run,
             ),
           ),
@@ -443,8 +443,8 @@ class _HelpScreenState extends State<HelpScreen> {
                           // total as the counter (the v3.4.6.h bar divided by
                           // 72 while the counter read /78 — the bar visibly
                           // lagged behind 100% at the end).
-                          // v3.5.0 — 90 native + 14 Dart = 104.
-                          value: (_done / 104).clamp(0.0, 1.0),
+                          // v3.5.0.a — 104 native + 16 Dart = 120.
+                          value: (_done / 120).clamp(0.0, 1.0),
                           backgroundColor: scheme.surfaceContainerHigh,
                         ),
                       ),

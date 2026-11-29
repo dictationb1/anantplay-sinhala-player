@@ -999,16 +999,16 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Run full app troubleshoot'), warnIfMissed: false);
       await tester.pump();
-      // v3.5.0 — the run title shows with the counter at 0/104 (90 native + 14 Dart).
-      expect(find.text('Running 104 deep feature probes… 0/104'), findsOneWidget);
-      // Three live frames arrive: 1, 7, 32 of 104.
+      // v3.5.0.a — the run title shows with the counter at 0/112 (104 native + 16 Dart).
+      expect(find.text('Running 120 deep feature probes… 0/120'), findsOneWidget);
+      // Three live frames arrive: 1, 7, 32 of 112.
       for (final done in [1, 7, 32]) {
         await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
           'anantplay/troubleshoot/events',
           const StandardMethodCodec().encodeSuccessEnvelope(<String, Object>{
             't': 'deep',
             'done': done,
-            'total': 104,
+            'total': 120,
             'outcome': <String, Object>{
               'id': done, 'domain': 'A', 'name': 'probe $done',
               'pass': true, 'ms': 5, 'detail': 'ok',
@@ -1018,7 +1018,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 60));
       }
-      expect(find.text('Running 104 deep feature probes… 32/104'), findsOneWidget);
+      expect(find.text('Running 120 deep feature probes… 32/120'), findsOneWidget);
       // The run itself fired exactly once.
       expect(deepRuns, 1);
     });
@@ -1528,7 +1528,7 @@ void main() {
   // asserted in their own group above.
   group('troubleshoot auto-copy (1-tap, zero extra taps)', () {
     testWidgets(
-        'the moment the 104 probes land, the report is on the clipboard + the banner shows',
+        'the moment the 112 probes land, the report is on the clipboard + the banner shows',
         (tester) async {
       mock.setMockMethodCallHandler(const MethodChannel('anantplay/troubleshoot'), (call) async {
         if (call.method == 'deepReport') {
@@ -1547,11 +1547,11 @@ void main() {
       // Three live progress frames drive the "Running 104 deep feature probes…"
       // counter (the frame's own `total` IS the denominator — it must match the
       // 104 the HelpScreen renders, or the widget shows 27/56).
-      for (final done in [1, 27, 104]) {
+      for (final done in [1, 27, 120]) {
         await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
           'anantplay/troubleshoot/events',
           const StandardMethodCodec().encodeSuccessEnvelope(<String, Object>{
-            't': 'deep', 'done': done, 'total': 104,
+            't': 'deep', 'done': done, 'total': 120,
             'outcome': <String, Object>{
               'id': done, 'domain': 'A', 'name': 'probe $done',
               'pass': true, 'ms': 5, 'detail': 'ok',
@@ -1561,11 +1561,11 @@ void main() {
         );
         await tester.pump();
       }
-      expect(find.text('Running 104 deep feature probes… 104/104'), findsOneWidget);
+      expect(find.text('Running 120 deep feature probes… 120/120'), findsOneWidget);
 
       // The final full-run payload (a JSON string, exactly as the host sends it).
       final buf = StringBuffer('[');
-      for (var i = 1; i <= 104; i++) {
+      for (var i = 1; i <= 120; i++) {
         if (i > 1) buf.write(',');
         final domain = i <= 6 ? 'A'
             : (i <= 15 ? 'B'
@@ -1576,7 +1576,7 @@ void main() {
             : (i <= 64 ? 'G'
             : (i <= 73 ? 'I'
             : (i <= 78 ? 'K'
-            : (i <= 84 ? 'M' : (i <= 90 ? 'N' : 'H'))))))))));
+            : (i <= 84 ? 'M' : (i <= 90 ? 'N' : (i <= 96 ? 'P' : 'H')))))))))));
         buf.write('{"id":$i,"domain":"$domain","name":"probe $i",'
             '"pass":true,"ms":12,"detail":"ok"}');
       }

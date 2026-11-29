@@ -202,7 +202,9 @@ def main():
                 problems.append("%s:%d  min Dart id is asserted %d but firstId is %d"
                                 % (os.path.basename(suite),
                                    src.count("\n", 0, m.start()) + 1, got, src_first))
-            if m.group(1) == ">" and got != (src_first or 0) + 13:
+            # v3.5.0.a — the Dart layer runs 16 audits (105..120): the max id
+            # is firstId + 15 (was +13 for the 14-audit v3.5.0 layer).
+            if m.group(1) == ">" and got != (src_first or 0) + 15:
                 failed += 1
                 problems.append("%s:%d  max Dart id is asserted %d but should be %d"
                                 % (os.path.basename(suite),

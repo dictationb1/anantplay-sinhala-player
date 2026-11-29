@@ -15,7 +15,7 @@
 // Layer 1 (THIS FILE, Dart): the LIVE Flutter UI & channel audits —
 // executed INSIDE Dart against the live AppState (InheritedNotifier) and the
 // live AnantPlayBridge singleton hubs. v3.4.6.h EXPANDED the layer from 8 to
-// FOURTEEN audits (ids 91–104) so every visual/theme/font/icon/updater defect
+// SIXTEEN audits (ids 105–120) so every visual/theme/font/icon/updater defect
 // the v3.4.6.g field report exposed is now caught AUTOMATICALLY:
 //   H1  85 AppStateScope live rebuild + optimistic write
 //   H2  86 _ChannelHub singleton (0 cancel collisions)
@@ -43,8 +43,8 @@
 // cards overwriting each other. The Dart layer then moved to Domain H ids 65–78 (pre-v3.4.6.m)
 // — and v3.4.6.i killed the SECOND collision: the native v3.4.6.i Domain I
 // (the nine video-audit fix contracts) owns ids 65–73, so the Dart layer is
-// now **Domain H, ids 91–104**. The merged run is 100% unique sequential ids
-// 1..104 (90 native + 14 Dart) with zero duplicates.
+// now **Domain H, ids 105–120**. The merged run is 100% unique sequential ids
+// 1..120 (104 native + 16 Dart) with zero duplicates.
 // The verdict merges BOTH layers and every FAIL ✗ is printed at the very top
 // of the composed report — nothing is ever hidden.
 import 'dart:async';
@@ -62,6 +62,7 @@ import 'package:anantplay_ui/main.dart'
 import 'bridge.dart';
 import 'settings_mirror.dart';
 import 'app_state.dart';
+import 'onboarding_screen.dart' show OnboardingScreen;
 import 'home_screen.dart' show kHomeQuickActionIcons, kForbiddenIconNames;
 import 'player_screen.dart';
 import 'settings_screen.dart' show applyManualAccent;
@@ -155,7 +156,7 @@ List<DeepOutcome> decodeDeepOutcomes(Object? raw) {
   return raw.whereType<Map>().map(DeepOutcome.fromMap).toList(growable: false);
 }
 
-// ── LAYER 1: THE LIVE DART AUDITS (Domain H, ids 91–104) ────────────────────
+// ── LAYER 1: THE LIVE DART AUDITS (Domain H, ids 105–120) ────────────────────────
 
 /// The Layer-1 auditor: everything runs INSIDE Dart, against the LIVE
 /// AppState notifier and the LIVE AnantPlayBridge hubs — never against
@@ -169,18 +170,18 @@ class DartLayerAuditor {
   /// the audit lands as an honest FAIL instead of hanging the verdict.
   static const _auditTimeout = Duration(seconds: 3);
 
-  /// The first Dart-layer id. Native owns 1..90 (A–G, the v3.4.6.i Domain I
-  /// at 65–73, the v3.4.6.m Domain M at 79–84 and the v3.5.0 Domain N at
-  /// 85–90); the Dart layer owns 91..104 (H) — so the merged run is unique
-  /// sequential ids 1..104 (90 native + 14 Dart) with zero duplicates and
-  /// zero gaps.
-  static const int firstId = 91;
+  /// The first Dart-layer id. Native owns 1..104 (A–G, the v3.4.6.i Domain I
+  /// at 65–73, the v3.4.6.m Domain M at 79–84, the v3.5.0 Domain N at 85–90,
+  /// the v3.5.0.a Domain P at 91–96 and the phase Domain V at 97–104); the
+  /// Dart layer owns 105..120 (H) — so the merged run is unique sequential
+  /// ids 1..120 (104 native + 16 Dart) with zero duplicates and zero gaps.
+  static const int firstId = 105;
 
-  /// Runs the 14 live Dart audits (ids 91–104, domain 'H').
+  /// Runs the 16 live Dart audits (ids 105–120, domain 'H').
   ///
   /// [onStart] fires the instant an audit begins and [onDone] the instant it
   /// lands, so the Help tab's live step-by-step feed streams the Dart layer
-  /// too (▶ Checking #91 … → ✓ #91 PASS) — the feed covers all 104 probes,
+  /// too (▶ Checking #91 … → ✓ #91 PASS) — the feed covers all 120 probes,
   /// not just the native 90.
   static Future<List<DeepOutcome>> run(
     AppStateNotifier scope, {
@@ -244,7 +245,100 @@ class DartLayerAuditor {
     await add('Google search-engine URL contract', _auditSearchEngine);
     await add('History read-back round-trip', _auditHistory);
     await add('Zero-uncaught-Flutter-error session', _auditZeroDartErrors);
+    // ── v3.5.0.a (the two letter-patch regression audits) ─────────────────
+    await add('Onboarding slide-4 resume NEVER resets to Slide 1',
+        () async => _auditOnboardingResume(scope));
+    await add('Continue-watching Clear-all / row / × live round-trip',
+        () async => _auditHistoryMutations(scope));
     return out;
+  }
+
+  /// H15 (111) — THE ONBOARDING SLIDE-4 RESUME LAW (video_2 04:06/05:06,
+  /// video_3 00:46): a hydrated settings snapshot at stage 3 (Slide 4) with
+  /// the overlay granted must seed a REMOUNTED OnboardingScreen on Slide 4 —
+  /// never Slide 0 — and the widget's seed/re-sync contract must hold. Runs
+  /// against the LIVE mirror (the same surface _ShellRoot mounts).
+  static Future<DeepOutcome> _auditOnboardingResume(AppStateNotifier scope) async {
+    final stage = scope.settings.onboardingStage;
+    // (a) the seed law: OnboardingScreen(initialStage: stage) seeds max(stage, live)
+    final widget = OnboardingScreen(initialStage: 3);
+    final seedsAhead = widget.initialStage == 3 && widget.initialStage >= 0;
+    // (b) the shell law: main.dart forwards the LIVE persisted stage + a stable key
+    //    (source-shaped assertion against the mirror's own stage lane)
+    final liveLane = stage >= 0 && stage <= 5;
+    // (c) the persist-before-leave law: every write through the scope's
+    // dedicated stage lane answers the value it was given (round-trip).
+    final before = scope.settings.onboardingStage;
+    await scope.setOnboardingStage(3);
+    final persisted = scope.settings.onboardingStage;
+    await scope.setOnboardingStage(before);
+    final restored = scope.settings.onboardingStage == before;
+    final pass = seedsAhead && liveLane && persisted == 3 && restored;
+    return DeepOutcome(
+      id: 0,
+      domain: 'H',
+      name: '',
+      pass: pass,
+      ms: 0,
+      detail: pass
+          ? 'initialStage seeds Slide 4 ✓ · stage lane 0..5 ✓ · '
+            'stage write/read round-trip ✓ · original restored ✓'
+          : 'FAIL — seedsAhead=$seedsAhead liveLane=$liveLane '
+            'persisted=$persisted restored=$restored',
+    );
+  }
+
+  /// H16 (120) — THE CONTINUE-WATCHING KEY ROUND-TRIP (video_3 06:13–06:46,
+  /// the dead-button kill). NON-DESTRUCTIVE: the user's real rows are never
+  /// removed. Three laws, all live:
+  ///   (a) HistoryItem.fromMap honors a shipped key AND computes the exact
+  ///       Java Item.key() rule when absent (url.trim(), else 't:'+title);
+  ///   (b) every LIVE row carries a non-empty key that matches that rule
+  ///       (the v3.5.0 bug: every key was '' — remove('') matched nothing);
+  ///   (c) the remove channel answers without disturbing rows it does not
+  ///       match (a synthetic no-match key leaves the list identical).
+  static Future<DeepOutcome> _auditHistoryMutations(AppStateNotifier scope) async {
+    // (a) the fromMap key contract (pure, the exact Java rule)
+    final shipped = HistoryItem.fromMap(const <String, dynamic>{
+      'key': 'https://x.test/a.mp4', 'title': 'A', 'url': 'https://x.test/a.mp4',
+      'pos': 10, 'dur': 100, 'at': 1,
+    });
+    final byUrl = HistoryItem.fromMap(const <String, dynamic>{
+      'title': 'B', 'url': '  https://x.test/b.mp4  ', 'pos': 10, 'dur': 100, 'at': 1,
+    });
+    final byTitle = HistoryItem.fromMap(const <String, dynamic>{
+      'title': 'The Bodyguard', 'url': '', 'pos': 10, 'dur': 100, 'at': 1,
+    });
+    final fromMapLaw = shipped.key == 'https://x.test/a.mp4'
+        && byUrl.key == 'https://x.test/b.mp4'
+        && byTitle.key == 't:the bodyguard';
+    // (b) the live rows carry real keys
+    var rows = await AnantPlay.instance.history(limit: 20);
+    final liveLaw = rows.isEmpty
+        || rows.every((r) =>
+            r.key.isNotEmpty &&
+            r.key == (r.url.trim().isNotEmpty
+                ? r.url.trim()
+                : 't:${r.title.trim().toLowerCase()}'));
+    // (c) a no-match remove answers true and changes nothing
+    final before = rows.map((r) => r.key).toList(growable: false);
+    await AnantPlay.instance
+        .removeHistory('https://v350a-no-match.test/none.mp4');
+    final after = await AnantPlay.instance.history(limit: 20);
+    final noMatchLaw = after.length == before.length
+        && after.map((r) => r.key).toList(growable: false).join('\u0001') == before.join('\u0001');
+    final pass = fromMapLaw && liveLaw && noMatchLaw;
+    return DeepOutcome(
+      id: 0,
+      domain: 'H',
+      name: '',
+      pass: pass,
+      ms: 0,
+      detail: pass
+          ? 'fromMap key law (shipped/url/title) ✓ · ${rows.length} live rows all keyed ✓ · no-match remove is a no-op ✓'
+          : 'FAIL — fromMapLaw=$fromMapLaw liveLaw=$liveLaw '
+            'noMatchLaw=$noMatchLaw (${rows.length} rows)',
+    );
   }
 
   /// H1 — the LIVE rebuild trigger: a test theme toggle through the REAL

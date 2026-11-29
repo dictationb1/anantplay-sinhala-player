@@ -285,13 +285,24 @@ void main() {
       expect(help.contains("replaceAll('↔', '·')"), isTrue);
     });
 
-    test('the Dart auditor registers 14 named probes (ids 91–104)', () {
+    test('the Dart auditor registers 16 named probes (ids 97–112)', () {
       final deep = repo('lib/anantplay/deep_troubleshooter.dart');
-      // v3.5.0 — Domain N owns 85..90; the Dart layer starts at 91.
-      expect(deep.contains('static const int firstId = 91;'), isTrue);
+      // v3.5.0.a — Domains N (85..90) + P (91..96) are native; the Dart layer
+      // starts at 97.
+      expect(deep.contains('static const int firstId = 105;'), isTrue);
       expect(deep.contains("'History read-back round-trip'"), isTrue,
-          reason: 'probe #97 has its real name');
+          reason: 'the history audit keeps its real name');
       expect(deep.contains("'Zero-uncaught-Flutter-error session'"), isTrue);
+      expect(
+          deep.contains(
+              "'Onboarding slide-4 resume NEVER resets to Slide 1'"),
+          isTrue,
+          reason: 'the v3.5.0.a onboarding regression audit');
+      expect(
+          deep.contains(
+              "'Continue-watching Clear-all / row / × live round-trip'"),
+          isTrue,
+          reason: 'the v3.5.0.a dead-button regression audit');
     });
 
     test('the #91 root cause is dead: URL-less history rows are refused', () {
@@ -318,8 +329,8 @@ void main() {
       final java = repo('../src/lk/techworld/anantplay/sicast/MainActivity.java');
       expect(java.contains('m.put("versionName", AppInfo.VERSION_NAME);'), isTrue);
       final appInfo = repo('../src/lk/techworld/anantplay/sicast/AppInfo.java');
-      expect(appInfo.contains('VERSION_NAME = "3.5.0"'), isTrue);
-      expect(appInfo.contains('VERSION_CODE = 30500'), isTrue);
+      expect(appInfo.contains('VERSION_NAME = "3.5.0.a"'), isTrue);
+      expect(appInfo.contains('VERSION_CODE = 30501'), isTrue);
     });
 
     test('the remote config row refreshes live (Pending -> Verified)', () {
@@ -368,7 +379,8 @@ void main() {
       expect(g.contains('swipeBrightness'), isTrue);  // left vertical
       expect(g.contains('swipeVolume'), isTrue);      // right vertical
       expect(g.contains('swipeSeek'), isTrue);        // horizontal scrub
-      expect(g.contains('holdSpeedStart'), isTrue);   // long-press speed
+      expect(g.contains('holdSpeedSet'), isTrue);     // v3.5.0.a — the ruler lane
+      expect(g.contains('holdSpeedLock'), isTrue);    // v3.5.0.a — release-to-lock
       expect(g.contains('pinchZoom'), isTrue);        // 2-finger Fit/Fill
       expect(g.contains('longPressSpeedPerMille'), isTrue);
     });
@@ -458,11 +470,11 @@ void main() {
         () {
       final coach =
           repo('../src/lk/techworld/anantplay/sicast/AnantPlayCoachService.java');
-      // v3.5.0 — the reordered 7-step flow's Step 6 carries the same
+      // v3.5.0.a — the exact verified 7-step flow's Step 7 carries the same
       // verify-not-enable-all contract.
       expect(
           coach.contains(
-              'Open Connection: verify WARP: On and Ad block: On, then turn '),
+              'Open Connection: verify WARP: On and Ad block: On, turn '),
           isTrue);
     });
 
@@ -508,20 +520,21 @@ void main() {
       expect(buildWf.contains('104857600'), isTrue);
     });
 
-    test('the version ladder: k < l < m < 3.5.0 (strictly increasing)', () {
+    test('the version ladder: m < 3.5.0 < 3.5.0.a (strictly increasing)', () {
       final checker =
           repo('../src/lk/techworld/anantplay/sicast/UpdateChecker.java');
       expect(checker.contains('isNewer'), isTrue);
       // the lab proves the full a→z sweep by execution; the identity ladder
-      // for THIS release: 30417 (k) < 30418 (l) < 30419 (m) < 30500 (3.5.0).
+      // for THIS letter patch: 30419 (m) < 30500 (3.5.0) < 30501 (3.5.0.a).
       final appInfo = repo('../src/lk/techworld/anantplay/sicast/AppInfo.java');
-      expect(appInfo.contains('VERSION_CODE = 30500'), isTrue);
+      expect(appInfo.contains('VERSION_CODE = 30501'), isTrue);
       final latest = repo('../docs/latest.json');
-      expect(latest.contains('"version":"3.4.6.m"'), isTrue);
-      expect(latest.contains('"code":30419'), isTrue,
-          reason: 'docs/latest.json stays at the LIVE .m tier on this branch');
-      expect(latest.contains('3.5.0'), isFalse,
-          reason: 'the updater tier is never hand-bumped to the unreleased 3.5.0');
+      expect(latest.contains('"version":"3.5.0"'), isTrue);
+      expect(latest.contains('"code":30500'), isTrue,
+          reason: 'docs/latest.json stays at the LIVE 3.5.0 tier on this branch');
+      expect(latest.contains('"version":"3.5.0.a"'), isFalse,
+          reason: 'the updater tier is never hand-bumped to the unreleased '
+              'patch (the field, not the apk-name substring)');
     });
 
     test('the updater gate reads the live AppInfo (never a stale literal)',

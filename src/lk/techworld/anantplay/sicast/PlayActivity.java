@@ -342,7 +342,41 @@ public class PlayActivity extends Activity {
     // aliases into the chrome so the ticker / snapshot / statusJson surface
     // below keeps its contract unchanged.
     private CinemaHud.Chrome chrome;
-    private TextView scrubPill, speedPill, aspectPill;   // the gesture feedback pills
+    private TextView scrubPill, aspectPill;   // the gesture feedback pills
+    // ══ v3.5.0.a — THE MORPHE PLAYER LAYER ═════════════════════════════
+    /** The top Speed Ruler capsule (hold-and-drag lane). */
+    private CinemaGestures.SpeedRuler speedRuler;
+    /** The bottom pull-to-lock zone (hold-and-drag lane). */
+    private CinemaGestures.LockZone lockZone;
+    /** The compact locked-speed badge (tap = reset 1.0x). */
+    private TextView lockedBadge;
+    /** True while the speed is locked via the Release-to-Lock gesture. */
+    private boolean speedLocked;
+    /** True while Ghost Mode owns the session (surface detached + offload). */
+    private boolean ghostMode;
+    /** v3.5.0.a Phase 5 — the LIVE STREAM CAPTION bridge (armed on live media). */
+    private LiveCaptionBridge liveCaptionBridge;
+    /** v3.5.0.a Phase 5 — the live text-lane re-enable state (restored on disarm). */
+    private boolean liveTextLaneOn;
+    // ══ v3.5.0.a Phase 3 — A-B LOOP · REPLAY SLOWER · DRC ═══════════════════
+    /** A-B Loop: point A (ms; -1 = idle), set by radial/seekbar-long-press/sheet. */
+    private long abLoopA = -1L;
+    /** A-B Loop: point B (ms; -1 = A armed only). A→B loops on the ticker. */
+    private long abLoopB = -1L;
+    /** Replay Slower: the speed to restore once the 5 s @ 0.75× span ends. */
+    private float replaySlowerRestore = 1f;
+    /** Replay Slower: the main-handler restore token (cancelable). */
+    private Runnable replaySlowerToken;
+    /** v3.5.0.a Phase 3 — the night-mode DRC engine (API 28+; null below). */
+    private android.media.audiofx.DynamicsProcessing drcFx;
+    /** v3.5.0.a Phase 3 — true once the fresh-session default speed was applied. */
+    private boolean defaultSpeedApplied;
+    /** v3.5.0.a — the pre-ghost surface state (re-attach on exit). */
+    private boolean ghostSurfaceWasAttached;
+    /** v3.5.0.a — the live modal sheet handle (the Video Effects sheet). */
+    private UiSheet.Handle sheetHandle;
+    /** v3.5.0.a Phase 3 — the Video Effects sheet handle (CinemaSheets lane). */
+    private UiSheet.Handle fxSheet;
     /** v2.2: the language chip row + register/Option-C row (shown with the pill). */
     // v3.4.2 — langChips / extraActions / subActions are DELETED: their content moved
     // into the Subtitles sheet, off the video surface entirely.
@@ -987,6 +1021,22 @@ public class PlayActivity extends Activity {
             try { player.release(); } catch (Throwable ignored) { }
             player = null;
         }
+        // v3.5.0.a FIX (TRAP #4) — THE LIVE-CAPTION THREAD LEASE. The single
+        // bounded executor in LiveCaptionBridge was documented as "hard
+        // shutdown from PlayActivity.onDestroy" but NOTHING called it: every
+        // player session leaked one translation thread (and its live-chunk
+        // cache lease) for the life of the process. It is now released with
+        // the activity — after the player is gone, so no queued cue can touch
+        // a released surface.
+        try {
+            if (liveCaptionBridge != null) {
+                liveCaptionBridge.disarm();
+                LiveCaptionBridge.shutdownPool();
+                liveCaptionBridge = null;
+            }
+        } catch (Throwable t) {
+            Diag.w("lcap", "destroy: " + t);
+        }
         Diag.i("player", "closed");
         super.onDestroy();
     }
@@ -1272,6 +1322,16 @@ public class PlayActivity extends Activity {
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);   // our cues first, like AnantPlay
             CodecPolicy.applyLowDataMode(trackParams, AppPrefs.lowDataMode(prefs));
             player.setTrackSelectionParameters(trackParams.build());
+            // v3.5.0.a — THE REAL VIDEO EFFECTS LANE: the persisted preset rides
+            // the freshly built player (Off = the zero-overhead direct path).
+            applyVideoEffectsPreset();
+            // v3.5.0.a Phase 3 — THE FRESH-SESSION DEFAULT SPEED (K_DEFAULT_SPEED,
+            // 0.25×–3.0×): applied once per playback start, reported honestly.
+            applyDefaultSpeedOnce();
+            // v3.5.0.a Phase 3 — the night-mode DRC lane (offload-coordinated).
+            applyDrcNight();
+            // v3.5.0.a — the first-launch gesture guide (K_PLAYER_GUIDE_SEEN).
+            maybeShowGestureGuide();
             // v3.4.6.m — the one-line engine identity at playback start.
             Diag.i("player", "engine: " + (CodecPolicy.summary().isEmpty()
                 ? "sw-decode-only" : CodecPolicy.summary())
@@ -1417,7 +1477,17 @@ public class PlayActivity extends Activity {
                         new Thread(() -> {
                             try {
                                 YouTubeExtractor.invalidate(vid);
-                                YouTubeExtractor.Result r = YouTubeExtractor.extract(vid);
+                                // v3.5.0.a F-7 — Tier 1 NewPipeExtractor first
+                                // on the 403-recovery lane too (null = fall
+                                // through to the hardened InnerTube lane).
+                                YouTubeExtractor.Result r = null;
+                                try {
+                                    ExtractorRouter.Resolved np = ExtractorRouter.resolve(vid);
+                                    if (np != null) r = ExtractorRouter.toResult(np, vid);
+                                } catch (Throwable routerFail) {
+                                    Diag.w("yt", "re-resolve NewPipe tier: " + routerFail);
+                                }
+                                if (r == null || !r.ok()) r = YouTubeExtractor.extract(vid);
                                 String fresh = r.hd != null ? r.hd.url
                                         : (r.lowData != null ? r.lowData.url : "");
                                 if (fresh.isEmpty()) throw new IllegalStateException("no muxed format");
@@ -1453,6 +1523,13 @@ public class PlayActivity extends Activity {
                     // HUD-hidden subtitle cadence starts the moment cues exist
                     // (and the pump parks again when they are gone).
                     armTicker();
+                    // v3.5.0.a Phase 5 — LIVE STREAM CAPTIONS: while the live
+                    // caption bridge is armed, the rolling CueGroup feeds it
+                    // (dedup + Tier-6 4-engine EN→SI translate + main-post
+                    // render — see LiveCaptionBridge).
+                    if (liveCaptionBridge != null && liveCaptionBridge.armed()) {
+                        liveCaptionBridge.onCues(g);
+                    }
                     if (enFallbackOn && cues.isEmpty()) renderFallbackEnglish(g);   // the stream's own CC
                 }
             });
@@ -1653,6 +1730,11 @@ public class PlayActivity extends Activity {
         hudTitle.setText(title);
         showStatus();
         scheduleHudHide();
+        // v3.5.0.a Phase 5 — THE LIVE CAPTION BRIDGE: a LIVE stream (duration
+        // unset / isCurrentMediaItemLive) arms it; a VOD disarms it. While
+        // armed, the text track lane is re-enabled so native cues flow through
+        // onCues → the bridge's dedup + 4-engine translate + main-post render.
+        syncLiveCaption();
         // v3.4.2 — 1-tap resume from Continue watching: seek to the saved millisecond
         // exactly once, as soon as the real duration is known.
         if (resumeMs > 0 && !resumeApplied) {
@@ -1936,6 +2018,10 @@ public class PlayActivity extends Activity {
                     if ("needs-key".equals(status)) {
                         // v3.2.0 — no provider keys on the worker AND nothing cached:
                         // the free keyless translator is the honest fallback…
+                        // v3.5.0.a Phase 5 — TIER 5 FIRST: the silent SL-site
+                        // auto-pick runs before the translation lane (a real
+                        // Sinhala .srt beats a machine translation).
+                        if (lkAutoPick(key, myGen)) return;
                         if (freeTranslateCurrentCues(key, myGen, "free-fallback (no worker keys)")) return;
                         setState("needs-key", "සිංහල උපසිරැසි නැහැ — Worker එකේ provider key එකක් set කරන්න "
                             + "(AZURE_TRANSLATOR_KEY / GOOGLE_V3_KEY / GEMINI_API_KEY) · no translation provider configured on the worker", myGen);
@@ -1943,6 +2029,11 @@ public class PlayActivity extends Activity {
                         return;
                     }
                     if ("not-found".equals(status)) {
+                        // v3.5.0.a Phase 5 — TIER 5: the worker has nothing for
+                        // this title — the silent SL-site auto-pick takes its
+                        // turn BEFORE the honest not-found line.
+                        if (lkAutoPick(key, myGen)) return;
+                        if (freeTranslateCurrentCues(key, myGen, "free-fallback (not-found)")) return;
                         setState("not-found", Chrome.pick("මෙම තේමාවට උපසිරැසි හමු නොවීය — local .srt loader එක බාවිතා කරන්න · ")
                             + "no subtitles found — use the local .srt loader", myGen);
                         fallbackEnglishTrack();
@@ -1983,6 +2074,9 @@ public class PlayActivity extends Activity {
                     return;
                 }
                 setState("error", "subtitles did not become ready — try Refetch", myGen);
+                // v3.5.0.a Phase 5 — TIER 5 → TIER 6 before the error card.
+                if (lkAutoPick(key, myGen)) return;
+                if (freeTranslateCurrentCues(key, myGen, "free-fallback (worker never ready)")) return;
                 fallbackEnglishTrack();
             } catch (BridgeApi.HttpException he) {
                 // v3.4.6.j — THE ALWAYS-TRANSLATE LADDER (video_2 01:30, the
@@ -1993,6 +2087,7 @@ public class PlayActivity extends Activity {
                 // HUD; only a genuinely total failure shows the honest line
                 // (with the still-working lanes named).
                 Diag.e("subs", "worker HTTP " + he.status + ": " + BridgeApi.brief(he.body, 300));
+                if (lkAutoPick(null, myGen)) return;
                 if (freeTranslateCurrentCues(null, myGen, "free-fallback (worker " + he.status + ")")) return;
                 setState("error", BridgeApi.explain(he.status) + " · " + BridgeApi.brief(he.body, 90), myGen);
                 fallbackEnglishTrack();
@@ -2000,11 +2095,13 @@ public class PlayActivity extends Activity {
                 Diag.w("subs", "network: " + io);
                 // v3.4.6.j — the offline worker degrades to the free lane too
                 // (a cached translation may still be on disk).
+                if (lkAutoPick(null, myGen)) return;
                 if (freeTranslateCurrentCues(null, myGen, "free-fallback (offline)")) return;
                 setState("error", BridgeApi.explain(io), myGen);
                 fallbackEnglishTrack();
             } catch (Exception ex) {
                 Diag.e("subs", "fetch: " + ex);
+                if (lkAutoPick(null, myGen)) return;
                 if (freeTranslateCurrentCues(null, myGen, "free-fallback (exception)")) return;
                 setState("error", BridgeApi.explain(ex), myGen);
                 fallbackEnglishTrack();
@@ -2036,11 +2133,98 @@ public class PlayActivity extends Activity {
         return freeTranslate(got, key, myGen, how);
     }
 
+    /**
+     * v3.5.0.a Phase 5 — TIER 5: THE SILENT LkSubFinder TOP-MATCH AUTO-PICK.
+     * When Tiers 1–4 (cache · sidecars · embedded/ExtractorRouter · worker)
+     * come up empty, the background thread silently crawls the LIVE_OK Sri
+     * Lankan subtitle sites' search pages (Zoom.lk · PirateLK · Subz.lk ·
+     * SubDL · Subsource · YIFY — never the Cloudflare-gated browser-mediated
+     * ones), picks the TOP subtitle link, downloads + extracts it
+     * (SrtLoader: .srt/.zip with the 5 MB bomb cap), attaches it — and only
+     * when it is an ENGLISH file does the Tier-6 4-engine translation chain
+     * take it. ZERO user search nag: a completely autonomous lane.
+     */
+    private boolean lkAutoPick(String key, int myGen) {
+        try {
+            if (title == null || title.trim().isEmpty()
+                    || titleIsJunk || TitleCleaner.isJunkTitle(title)) return false;
+            TitleCleaner.Clean cleaned = TitleCleaner.clean(title);
+            String q = cleaned.title;
+            setState("fetching", Chrome.pick("ශ්‍රී ලංකා උපසිරැසි අඩවි සොයමින්… · silently checking SL subtitle sites…"), myGen);
+            java.util.Map<String, String> browserLike = new java.util.LinkedHashMap<>();
+            browserLike.put("User-Agent",
+                "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
+            browserLike.put("Accept", "text/html,application/xhtml+xml");
+            for (LkSubFinder.Site site : LkSubFinder.sites()) {
+                if (myGen != fetchGen) return false;         // a re-cast owns the screen
+                if (!LkSubFinder.LIVE_OK.contains(site.name)) continue;
+                try {
+                    byte[] html = httpGet(site.urlFor(q), browserLike);
+                    String body = new String(html, java.nio.charset.StandardCharsets.UTF_8);
+                    String link = firstSubtitleLink(body, site.home);
+                    if (link == null) {
+                        Diag.i("lk5", site.name + ": no subtitle link on the search page");
+                        continue;
+                    }
+                    byte[] raw = httpGet(link, browserLike);
+                    List<Cue> got = SrtLoader.load(raw, link);   // .srt or .zip (5 MB cap)
+                    if (got.size() < 8) continue;                 // not a real track
+                    if ("si".equals(activeLang)
+                            && !SubLangDetect.looksSinhala(SubLangDetect.sampleOf(got))) {
+                        // an ENGLISH file while Sinhala is wanted → Tier 6 translates
+                        return freeTranslate(got, key, myGen, "lk-autopick (" + site.name + ")");
+                    }
+                    applyCues(got, "lk-autopick · " + site.name + " (top match)");
+                    if (key != null) saveCues(key, got);
+                    Troubleshooter.record("SUBS", "Tier 5 auto-pick landed: " + site.name
+                        + " · " + got.size() + " cues");
+                    return true;
+                } catch (Exception e) {
+                    Diag.w("lk5", site.name + ": " + e);
+                }
+            }
+            return false;   // honest: nothing on the SL sites either → Tier 6 next
+        } catch (Throwable t) {
+            Diag.w("lk5", "autopick: " + t);
+            return false;
+        }
+    }
+
+    /** The first crawl-able subtitle link (href → .srt/.zip/.ass/.vtt) in a page body. */
+    private static String firstSubtitleLink(String html, String base) {
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("href=\"([^\"]+)\"")
+                .matcher(html);
+            while (m.find()) {
+                String href = m.group(1);
+                if (href == null || href.isEmpty()) continue;
+                String abs = href.startsWith("http://") || href.startsWith("https://")
+                        ? href : String.valueOf(android.net.Uri.parse(base).buildUpon()
+                            .encodedPath("").appendEncodedPath(href).build());
+                // normalize a relative path against the site home
+                if (!(abs.startsWith("http://") || abs.startsWith("https://"))) {
+                    android.net.Uri home = android.net.Uri.parse(base);
+                    abs = home.getScheme() + "://" + home.getHost()
+                            + (href.startsWith("/") ? href : "/" + href);
+                }
+                if (LkSubFinder.isSubtitleDownload(abs)) return abs;
+            }
+            return null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /** The free translator core (thread context, gen-guarded). */
     private boolean freeTranslate(List<Cue> source, String key, int myGen, String how) {
         try {
             setState("fetching", Chrome.pick("නොමිලේ පරිවර්තනය (බිලක් නැති) වෙමින්… · free keyless translation…"), myGen);
-            FreeSubTranslator.Result r = FreeSubTranslator.translate(getFilesDir(), source, activeLang, ms -> {
+            // v3.5.0.a Phase 5 — TIER 6: the 4-ENGINE RESILIENT FAILOVER (A
+            // translate.googleapis → B clients5 → C MyMemory → D the user's
+            // own Gemini BYOK key, when set in Settings → Playback & Subtitles).
+            FreeSubTranslator.Result r = FreeSubTranslator.translate(getFilesDir(), source, activeLang,
+                    AppPrefs.geminiApiKey(prefs), ms -> {
                 try { Thread.sleep(ms); } catch (InterruptedException ignored) { }
             });
             if (myGen != fetchGen) return true;   // a re-cast owns the screen now
@@ -2626,6 +2810,9 @@ public class PlayActivity extends Activity {
                     }
                 } catch (Throwable ignored) { }
             }
+            // v3.5.0.a Phase 3 — THE A-B LOOP DUTY: the playhead passes B →
+            // jump cleanly back to A (one seek, no storm).
+            if (playing) abLoopTick();
             if (player != null && !enFallbackOn) {
                 long pos = player.getCurrentPosition() - subDelayMs;
                 Cue hit = null;
@@ -2724,7 +2911,9 @@ public class PlayActivity extends Activity {
         List<Cue> cs = cues;
         boolean subsActive = (cs != null && !cs.isEmpty()) || enFallbackOn;
         boolean skipDuty = ytSegments != null && ytSegments.length > 0;
-        return (subsActive || skipDuty) ? 1000 : 0;      // 1 Hz · else parked
+        // v3.5.0.a Phase 3 — an armed A-B loop is always active duty (1 Hz).
+        boolean abDuty = abLoopB > 0;
+        return (subsActive || skipDuty || abDuty) ? 1000 : 0;      // 1 Hz · else parked
     }
 
     /**
@@ -3043,6 +3232,33 @@ public class PlayActivity extends Activity {
         hudTopBar = chrome.topBar;
         hudBottomBar = chrome.bottomBar;
         root.addView(hud, new FrameLayout.LayoutParams(-1, -1));
+        // v3.5.0.a Phase 3 — THE STATUS BADGE WIRING: FX→the effects sheet,
+        // GHOST→toggle, A→B→clear the loop, locked-speed→reset 1.0x. All taps
+        // are main-thread (the badges are chrome views).
+        try {
+            if (chrome.fxBadge != null)
+                chrome.fxBadge.setOnClickListener(v -> openVideoEffectsSheet());
+            if (chrome.ghostBadge != null)
+                chrome.ghostBadge.setOnClickListener(v -> toggleGhostMode());
+            if (chrome.abBadge != null)
+                chrome.abBadge.setOnClickListener(v -> {
+                    if (abLoopB > 0) clearAbLoop(); else armAbLoop();
+                });
+            if (chrome.speedBadge != null)
+                chrome.speedBadge.setOnClickListener(v -> {
+                    speedLocked = false;
+                    if (lockedBadge != null) lockedBadge.setVisibility(View.GONE);
+                    applySpeed(1f);
+                    flash("1.0x");
+                });
+        } catch (Throwable t) {
+            Diag.w("hud", "badge wire: " + t);
+        }
+        // v3.5.0.a Phase 3 — the live overlay opacity + immersive shell state.
+        applyOverlayOpacityLive();
+        refreshStatusBadges();
+        // v3.5.0.a Phase 3 — the seekbar long-press arms the A-B Loop.
+        seek.setLongPress(this::armAbLoop);
         seek.setListener(new ScrubBar.Listener() {
             @Override public void onScrubStart() { dragging = true; }
             @Override public void onScrub(long positionMs) {
@@ -3062,17 +3278,56 @@ public class PlayActivity extends Activity {
             paintClock();
         });
 
-        // ── the gesture feedback pills (scrub / hold-speed / pinch-aspect) ─────
+        // ── the gesture feedback pills (scrub / pinch-aspect) ─────────────────
         scrubPill = CinemaGestures.scrubPill(this);
         FrameLayout.LayoutParams scrubLp = new FrameLayout.LayoutParams(-2, -2,
             Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         scrubLp.topMargin = dp(84);
         root.addView(scrubPill, scrubLp);
-        speedPill = CinemaGestures.speedPill(this);
-        FrameLayout.LayoutParams speedLp = new FrameLayout.LayoutParams(-2, -2,
-            Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        speedLp.topMargin = dp(52);
-        root.addView(speedPill, speedLp);
+
+        // ══ v3.5.0.a — THE MORPHE HOLD-AND-DRAG LAYER'S VIEWS ═════════════════
+        // The Speed Ruler capsule (top, 10 stops) + the Lock Zone (bottom, the
+        // pull-to-lock ring) + the persistent locked-speed badge. All three are
+        // zero-cost at rest (GONE) and blur-free (flat dark glass, Guardrail #5).
+        speedRuler = new CinemaGestures.SpeedRuler(this);
+        int rulerW = (int) (getResources().getDisplayMetrics().widthPixels * 0.72f);
+        rulerW = Math.max(dp(260), Math.min(dp(340), rulerW));
+        FrameLayout.LayoutParams rulerLp = new FrameLayout.LayoutParams(
+            rulerW, dp(74), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        rulerLp.topMargin = dp(46);
+        root.addView(speedRuler, rulerLp);
+
+        lockZone = new CinemaGestures.LockZone(this);
+        FrameLayout.LayoutParams zoneLp = new FrameLayout.LayoutParams(dp(220), dp(150),
+            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        zoneLp.bottomMargin = dp(88);
+        root.addView(lockZone, zoneLp);
+
+        lockedBadge = new TextView(this);
+        lockedBadge.setTextColor(Color.WHITE);
+        lockedBadge.setTextSize(12.5f);
+        lockedBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        lockedBadge.setGravity(Gravity.CENTER);
+        lockedBadge.setPadding(dp(14), dp(7), dp(14), dp(7));
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setColor(0xE6233348);
+        badgeBg.setCornerRadius(dp(16));
+        badgeBg.setStroke(dp(1), 0xFF7DD3FC);
+        lockedBadge.setBackground(badgeBg);
+        lockedBadge.setVisibility(View.GONE);
+        lockedBadge.setClickable(true);
+        lockedBadge.setOnClickListener(v -> {
+            // tapping the badge resets to 1.0x and clears the lock
+            speedLocked = false;
+            lockedBadge.setVisibility(View.GONE);
+            applySpeed(1f);
+            flash("1.0x");
+        });
+        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(-2, -2,
+            Gravity.TOP | Gravity.START);
+        badgeLp.leftMargin = dp(16);
+        badgeLp.topMargin = dp(0);
+        root.addView(lockedBadge, badgeLp);
         aspectPill = CinemaGestures.aspectPill(this);
         root.addView(aspectPill, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
@@ -3337,6 +3592,27 @@ public class PlayActivity extends Activity {
             }
             @Override public void openMoreTools() { dismissSheets(); showLangSheet(); }   // v3.4.6.m — the searchable dark-glass sheet
             @Override public void sheetOpened() { applyStudioStyle(); }
+            // ══ v3.5.0.a Phase 3 — THE CINEMA EXPANSION LANES ════════════════
+            @Override public void applyVideoEffect(String id) {
+                prefs.edit().putString(AppPrefs.K_VIDEO_EFFECT, id).apply();
+                applyVideoEffectsPreset();          // LIVE PREVIEW: video keeps playing
+                flash(CinemaVideoEffects.labelOf(id));
+            }
+            @Override public void setDefaultSpeed(int perMille) {
+                int pm = AppPrefs.normalizeDefaultSpeed(perMille);
+                prefs.edit().putInt(AppPrefs.K_DEFAULT_SPEED, pm).apply();
+                flash(String.format(Locale.US, "default %.2gx", pm / 1000f));
+            }
+            @Override public void applyOverlayOpacity(int pct) {
+                prefs.edit().putInt(AppPrefs.K_OVERLAY_OPACITY, AppPrefs.normalizeOverlayOpacity(pct)).apply();
+                PlayActivity.this.applyOverlayOpacityLive();
+            }
+            @Override public void openGestureGuide() {
+                dismissSheets();
+                maybeShowGestureGuideForced();
+            }
+            @Override public void armAbLoop() { PlayActivity.this.armAbLoop(); }
+            @Override public void replaySlower() { PlayActivity.this.replaySlower(); }
         };
     }
 
@@ -3345,10 +3621,11 @@ public class PlayActivity extends Activity {
         try { if (trackSheet != null) trackSheet.dismiss(); } catch (Throwable ignored) { }
         try { if (speedSheet != null) speedSheet.dismiss(); } catch (Throwable ignored) { }
         try { if (settingsSheet != null) settingsSheet.dismiss(); } catch (Throwable ignored) { }
+        try { if (fxSheet != null) fxSheet.dismiss(); } catch (Throwable ignored) { }
         try { if (orientationSheet != null) orientationSheet.dismiss(); } catch (Throwable ignored) { }
         try { if (langSheet != null) langSheet.dismiss(); } catch (Throwable ignored) { }
         try { if (titleSearchSheet != null) titleSearchSheet.dismiss(); } catch (Throwable ignored) { }
-        subtitleSheet = trackSheet = speedSheet = settingsSheet = null;
+        subtitleSheet = trackSheet = speedSheet = settingsSheet = fxSheet = null;
         orientationSheet = langSheet = titleSearchSheet = null;
     }
 
@@ -3651,7 +3928,8 @@ public class PlayActivity extends Activity {
     /** v3.4.6.m — the one lane that hides every gesture feedback surface. */
     private void hideGesturePills() {
         if (scrubPill != null) scrubPill.setVisibility(View.GONE);
-        if (speedPill != null) speedPill.setVisibility(View.GONE);
+        if (speedRuler != null) speedRuler.hide();
+        if (lockZone != null) lockZone.hide();
         if (aspectPill != null) aspectPill.setVisibility(View.GONE);
         if (brightCapsule != null) brightCapsule.setVisibility(View.GONE);
         if (volCapsule != null) volCapsule.setVisibility(View.GONE);
@@ -4495,23 +4773,33 @@ public class PlayActivity extends Activity {
             }
             @Override public void hideGesturePills() { PlayActivity.this.hideGesturePills(); }
             @Override public boolean controlsAvailable() { return !locked; }   // v3.4.6.m — belt & braces for the lock
-            @Override public void holdSpeedStart(float speed) {
-                try {
-                    if (player != null) player.setPlaybackSpeed(speed);
-                    if (speedPill != null) {
-                        speedPill.setText(String.format(Locale.US, "%.2gx speed", speed));
-                        speedPill.setVisibility(View.VISIBLE);
-                    }
-                } catch (Throwable t) { Diag.w("player", "hold speed: " + t); }
+            // ══ v3.5.0.a — the Morphe hold-and-drag lane ════════════════════
+            @Override public void holdSpeedSet(float speed, boolean stepped) {
+                try { if (player != null) player.setPlaybackSpeed(speed); }
+                catch (Throwable t) { Diag.w("player", "hold speed: " + t); }
             }
-            @Override public void holdSpeedEnd() {
-                try {
-                    if (player != null) {
-                        float prev = Math.max(1, AppPrefs.safeGetInt(prefs, AppPrefs.K_PLAY_SPEED, 100)) / 100f;
-                        player.setPlaybackSpeed(prev);
+            @Override public void holdSpeedLock(float speed, boolean locked) {
+                if (locked) {
+                    speedLocked = true;
+                    applySpeed(HoldGesture.clampToStops(speed));
+                    if (lockedBadge != null) {
+                        lockedBadge.setText(String.format(Locale.US, "%.2gx locked", speed));
+                        lockedBadge.setVisibility(View.VISIBLE);
                     }
-                } catch (Throwable t) { Diag.w("player", "hold speed end: " + t); }
-                if (speedPill != null) speedPill.setVisibility(View.GONE);
+                } else {
+                    speedLocked = false;
+                    if (lockedBadge != null) lockedBadge.setVisibility(View.GONE);
+                    // restore the persisted speed (1.0x unless the sheet set one)
+                    float prev = Math.max(50, AppPrefs.safeGetInt(prefs, AppPrefs.K_PLAY_SPEED, 100)) / 100f;
+                    applySpeed(prev);
+                }
+            }
+            @Override public boolean speedLocked() { return speedLocked; }
+            @Override public CinemaRadialMenu.Item[] radialItems() {
+                return PlayActivity.this.radialItems();
+            }
+            @Override public void onRadialAction(String id, String label) {
+                PlayActivity.this.onRadialAction(id, label);
             }
             @Override public void pinchZoom(boolean out) {
                 setAspect(out ? VideoViewport.FILL : VideoViewport.FIT);
@@ -4531,6 +4819,590 @@ public class PlayActivity extends Activity {
     private final Runnable hideAspectPill = () -> {
         if (aspectPill != null) aspectPill.setVisibility(View.GONE);
     };
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // v3.5.0.a — THE MORPHE PLAYER LAYER (radial wheel · effects · ghost mode)
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /** The radial wheel's live action set (loop state + fx availability aware). */
+    private CinemaRadialMenu.Item[] radialItems() {
+        boolean looping = false;
+        try {
+            looping = player != null
+                    && player.getRepeatMode() == androidx.media3.common.Player.REPEAT_MODE_ONE;
+        } catch (Throwable ignored) { }
+        String abLabel = abLoopB > 0 ? "A-B Loop: clear"
+                : (abLoopA >= 0 ? "A-B Loop: set B" : "A-B Loop");
+        return new CinemaRadialMenu.Item[]{
+            new CinemaRadialMenu.Item("loop", R.drawable.ic_loop,
+                    looping ? "Loop video: On" : "Loop video"),
+            new CinemaRadialMenu.Item("frame", R.drawable.ic_save_frame, "Save frame"),
+            new CinemaRadialMenu.Item("effects", R.drawable.ic_palette, "Video Effects"),
+            new CinemaRadialMenu.Item("ghost", R.drawable.ic_moon, "Ghost Mode"),
+            new CinemaRadialMenu.Item("lock", R.drawable.ic_lock, "Lock screen"),
+            new CinemaRadialMenu.Item("subs", R.drawable.ic_subtitles, "Subtitles"),
+            new CinemaRadialMenu.Item("tracks", R.drawable.ic_audio_track, "Tracks / Quality"),
+            // v3.5.0.a Phase 3 — the two new quick actions
+            new CinemaRadialMenu.Item("abloop", R.drawable.ic_loop, abLabel),
+            new CinemaRadialMenu.Item("replay", R.drawable.ic_replay_10, "Replay Slower"),
+        };
+    }
+
+    /** A radial wheel action fired (main thread). */
+    private void onRadialAction(String id, String label) {
+        if (id == null) return;
+        switch (id) {
+            case "loop": {
+                try {
+                    boolean on = player != null
+                            && player.getRepeatMode() == androidx.media3.common.Player.REPEAT_MODE_ONE;
+                    if (player != null) player.setRepeatMode(on
+                            ? androidx.media3.common.Player.REPEAT_MODE_OFF
+                            : androidx.media3.common.Player.REPEAT_MODE_ONE);
+                    flash(on ? "Loop off" : "Loop on");
+                } catch (Throwable t) { Diag.w("radial", "loop: " + t); }
+                break;
+            }
+            case "frame":
+                saveFrame();
+                break;
+            case "effects":
+                openVideoEffectsSheet();
+                break;
+            case "ghost":
+                toggleGhostMode();
+                break;
+            case "lock":
+                setLocked(true);
+                break;
+            case "subs":
+                openSubtitlesSheet();
+                break;
+            case "tracks":
+                openTrackSheet();
+                break;
+            // v3.5.0.a Phase 3 — the two new radial quick actions
+            case "abloop":
+                armAbLoop();
+                break;
+            case "replay":
+                replaySlower();
+                break;
+            default:
+                Diag.w("radial", "unknown action " + id);
+        }
+    }
+
+    /** Set + persist + paint the playback speed (the one canonical lane). */
+    private void applySpeed(float f) {
+        try { if (player != null) player.setPlaybackSpeed(f); } catch (Throwable ignored) { }
+        prefs.edit().putInt(AppPrefs.K_PLAY_SPEED, Math.round(f * 100)).apply();
+        if (chrome != null && chrome.speedLabel != null)
+            chrome.speedLabel.setText(String.format(Locale.US, "%.2gx", f));
+        refreshStatusBadges();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // v3.5.0.a Phase 3 — A-B LOOP · REPLAY SLOWER · DRC · SHELL TOGGLES
+    // ═════════════════════════════════════════════════════════════════
+
+    /**
+     * v3.5.0.a Phase 3 — THE A-B LOOP STATE MACHINE: press 1 sets A, press 2
+     * sets B (playback loops A→B on the ticker), press 3 (or the A→B badge
+     * tap) clears. Triggered from the radial wheel, the seekbar long-press and
+     * the Player Settings sheet — all one lane.
+     */
+    private void armAbLoop() {
+        try {
+            long pos = 0;
+            try { if (player != null) pos = player.getCurrentPosition(); } catch (Throwable ignored) { }
+            if (abLoopA < 0) {
+                abLoopA = pos;
+                abLoopB = -1;
+                flash("A set · " + ReceiverServer.clock(pos));
+                Diag.i("abloop", "A armed at " + pos + " ms");
+            } else if (abLoopB < 0) {
+                abLoopB = Math.max(abLoopA + 500, pos);   // a sane ≥0.5 s span
+                flash("B set · looping A→B");
+                Diag.i("abloop", "B armed at " + abLoopB + " ms — looping");
+            } else {
+                clearAbLoop();
+                return;
+            }
+            refreshStatusBadges();
+            armTicker();                     // the loop duty keeps the ticker at 1 Hz
+        } catch (Throwable t) {
+            Diag.w("abloop", "arm: " + t);
+        }
+    }
+
+    /** Clear the armed A-B loop (badge tap or 3rd press). */
+    private void clearAbLoop() {
+        abLoopA = -1;
+        abLoopB = -1;
+        flash("A-B loop cleared");
+        Diag.i("abloop", "cleared");
+        refreshStatusBadges();
+    }
+
+    /** The ticker's loop duty: when the playhead passes B, jump to A. */
+    private void abLoopTick() {
+        if (abLoopB <= 0 || player == null) return;
+        try {
+            long pos = player.getCurrentPosition();
+            if (pos >= abLoopB) {
+                player.seekTo(abLoopA);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /**
+     * v3.5.0.a Phase 3 — REPLAY SLOWER: seeks back 5 s and plays that span at
+     * 0.75×, then restores the EXACT prior speed — a cancellable one-shot.
+     */
+    private void replaySlower() {
+        try {
+            if (player == null) return;
+            if (replaySlowerToken != null) main.removeCallbacks(replaySlowerToken);
+            long pos = player.getCurrentPosition();
+            long target = Math.max(0, pos - 5000);
+            float prior = 1f;
+            try { prior = player.getPlaybackParameters().speed; } catch (Throwable ignored) { }
+            replaySlowerRestore = prior;
+            player.seekTo(target);
+            applySpeedQuiet(0.75f);
+            flash("Replay slower · 0.75×");
+            Diag.i("replay", "slower: " + (pos / 1000) + "s → " + (target / 1000)
+                    + "s @ 0.75x, restore " + prior + "x");
+            // 5 s of wall-clock at 0.75x covers ~3.75 s of media… but the span
+            // is exactly the 5 s media window: restore when the playhead passes
+            // pos (the original now-point), max 8 s wall-clock guard.
+            final long endsAt = pos;
+            final long wallDeadline = SystemClock.elapsedRealtime() + 8000L;
+            replaySlowerToken = new Runnable() {
+                @Override public void run() {
+                    try {
+                        long now = player.getCurrentPosition();
+                        boolean past = now >= endsAt - 250;
+                        boolean timedOut = SystemClock.elapsedRealtime() >= wallDeadline;
+                        if (past || timedOut) {
+                            applySpeedQuiet(replaySlowerRestore);
+                            replaySlowerToken = null;
+                            flash(String.format(Locale.US, "%.2gx restored", replaySlowerRestore));
+                            return;
+                        }
+                        main.postDelayed(this, 250);
+                    } catch (Throwable t) {
+                        replaySlowerToken = null;
+                    }
+                }
+            };
+            main.post(replaySlowerToken);
+        } catch (Throwable t) {
+            Diag.w("replay", "slower: " + t);
+        }
+    }
+
+    /** Speed write without a flash (the replay-slower restore is quiet). */
+    private void applySpeedQuiet(float f) {
+        try { if (player != null) player.setPlaybackSpeed(f); } catch (Throwable ignored) { }
+        if (chrome != null && chrome.speedLabel != null)
+            chrome.speedLabel.setText(String.format(Locale.US, "%.2gx", f));
+        refreshStatusBadges();
+    }
+
+    /**
+     * v3.5.0.a Phase 3 — THE NIGHT-MODE DRC LANE (K_AUDIO_DRC_NIGHT):
+     * API 28+ attaches a real {@link android.media.audiofx.DynamicsProcessing}
+     * limiter (4:1 above −6 dB, 10 ms attack / 200 ms release) to the player's
+     * audio session — genuine loudness normalization for late-night viewing;
+     * API 26–27 uses the soft-cap fallback (the bus at 0.85). COORDINATION
+     * (Guardrail #7): Ghost-Mode AudioOffload always wins — when the offload
+     * engages the DRC detaches (offload bypasses the effects pipeline) and
+     * re-attaches on exit; the LoudnessEnhancer boost stays untouched at its
+     * own lane (boost > 100% auto-disables offload anyway).
+     */
+    private void applyDrcNight() {
+        try {
+            boolean want = AppPrefs.audioDrcNight(prefs) && !offloadEngaged;
+            if (Build.VERSION.SDK_INT >= 28) {
+                if (!want) {
+                    if (drcFx != null) {
+                        try { drcFx.setEnabled(false); } catch (Throwable ignored) { }
+                        try { drcFx.release(); } catch (Throwable ignored) { }
+                        drcFx = null;
+                        Diag.i("drc", "night DRC detached");
+                    }
+                    return;
+                }
+                int session = audioSessionId;
+                if (session == 0) return;
+                if (drcFx == null) {
+                    // the honest compressor chain: a single-channel limiter at
+                    // −6 dB / 4:1 (10 ms attack, 200 ms release), no EQ/MBC.
+                    android.media.audiofx.DynamicsProcessing.Config cfg =
+                            new android.media.audiofx.DynamicsProcessing.Config.Builder(
+                                    0, 1, false, 0, false, 0, false, 0, true)
+                                    .setLimiterAllChannelsTo(
+                                            new android.media.audiofx.DynamicsProcessing.Limiter(
+                                                    true, true, 0, -6f, 10f, 200f, 4f, 0f))
+                                    .build();
+                    drcFx = new android.media.audiofx.DynamicsProcessing(
+                            session, 1, cfg);
+                }
+                try { drcFx.setEnabled(true); } catch (Throwable ignored) { }
+                Diag.i("drc", "night DRC engaged (DynamicsProcessing limiter, session "
+                        + session + ")");
+            } else {
+                // API 26–27: the honest soft-cap fallback (no crash, no fake claim).
+                if (want) {
+                    try { if (player != null) player.setVolume(0.85f); } catch (Throwable ignored) { }
+                    Diag.i("drc", "night DRC soft-cap fallback (API " + Build.VERSION.SDK_INT + ")");
+                } else {
+                    try { if (player != null) player.setVolume(1f); } catch (Throwable ignored) { }
+                }
+            }
+        } catch (Throwable t) {
+            drcFx = null;                    // degrade to the plain bus, never a crash
+            Diag.w("drc", "apply: " + t);
+        }
+    }
+
+    /** True while the Ghost-Mode audio offload owns the session (DRC yields). */
+    private boolean offloadEngaged;
+
+    /**
+     * v3.5.0.a Phase 3 — the overlay opacity + immersive shell applier (the
+     * K_OVERLAY_OPACITY scrims/chrome alpha + the K_HIDE_STATUS_BAR lane).
+     */
+    private void applyOverlayOpacityLive() {
+        try {
+            float alpha = AppPrefs.overlayOpacityPct(prefs) / 100f;
+            if (chrome != null) {
+                if (chrome.topScrim != null) chrome.topScrim.setAlpha(alpha);
+                if (chrome.bottomScrim != null) chrome.bottomScrim.setAlpha(alpha);
+            }
+            if (lockedBadge != null) lockedBadge.setAlpha(Math.max(0.25f, alpha));
+        } catch (Throwable t) {
+            Diag.w("hud", "opacity: " + t);
+        }
+        applyPlayerShell();
+    }
+
+    /** The immersive/hide-status-bar lane (K_HIDE_STATUS_BAR). */
+    private void applyPlayerShell() {
+        try {
+            applyImmersive(AppPrefs.hideStatusBar(prefs) && !hudVisible);
+        } catch (Throwable t) {
+            Diag.w("player", "shell: " + t);
+        }
+    }
+
+    /** v3.5.0.a Phase 3 — the gesture guide, forced (replay from the sheet). */
+    private void maybeShowGestureGuideForced() {
+        main.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            CinemaGuideOverlay.show(this, rootView, prefs, new CinemaGuideOverlay.Host() {
+                @Override public void guideDemoEffects() { }
+                @Override public void guideDemoGhost() { }
+            });
+        });
+    }
+
+    /**
+     * v3.5.0.a — SAVE FRAME: capture the CURRENT hardware SurfaceView frame via
+     * PixelCopy (API 26+) and store a crisp PNG into Pictures/AnantPlay through
+     * MediaStore (no permission needed on API 29+; the legacy lane uses the
+     * old pictures path). Instant feedback via flash().
+     */
+    private void saveFrame() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT < 26 || surface == null) {
+                flash("Save frame needs Android 8+");
+                return;
+            }
+            final android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                    Math.max(2, surface.getWidth()), Math.max(2, surface.getHeight()),
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            android.view.PixelCopy.request(surface, bmp, copyResult -> {
+                try {
+                    if (copyResult != android.view.PixelCopy.SUCCESS) {
+                        flash("Save frame failed");
+                        return;
+                    }
+                    if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        // API 29+: MediaStore scoped insert — RELATIVE_PATH is
+                        // a real API (Pictures/AnantPlay), no permission needed.
+                        android.content.ContentValues v = new android.content.ContentValues();
+                        v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+                                "AnantPlay-" + System.currentTimeMillis() + ".png");
+                        v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+                        v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                                "Pictures/AnantPlay");
+                        android.net.Uri uri = getContentResolver().insert(
+                                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+                        if (uri == null) { flash("Save frame failed"); return; }
+                        try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
+                        }
+                    } else {
+                        // v3.5.0.a TRAP #5 — API 26–28: MediaStore insert needs
+                        // WRITE_EXTERNAL_STORAGE (this app does NOT hold it →
+                        // SecurityException). The app-scoped external pictures
+                        // dir needs zero permission on every API: write there.
+                        java.io.File dir = getExternalFilesDir(
+                                android.os.Environment.DIRECTORY_PICTURES);
+                        if (dir == null) dir = getFilesDir();
+                        java.io.File out = new java.io.File(dir,
+                                "AnantPlay-" + System.currentTimeMillis() + ".png");
+                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, fos);
+                        }
+                        android.media.MediaScannerConnection.scanFile(this,
+                                new String[]{out.getAbsolutePath()}, new String[]{"image/png"}, null);
+                        flash("Frame saved to app Pictures");
+                        UiCard.haptic(rootView, 0);
+                        return;
+                    }
+                    flash("Frame saved to Pictures/AnantPlay");
+                    UiCard.haptic(rootView, 0);
+                } catch (Throwable t) {
+                    Diag.w("frame", "save: " + t);
+                    flash("Save frame failed");
+                } finally {
+                    bmp.recycle();
+                }
+            }, main);
+        } catch (Throwable t) {
+            Diag.w("frame", "request: " + t);
+            flash("Save frame failed");
+        }
+    }
+
+    /**
+     * v3.5.0.a — GHOST MODE: the ultra-low-power screen-off / background audio
+     * lane. The video surface is DETACHED (the DPU/compositor video plane
+     * releases), the window goes pure AMOLED black, audio offload engages
+     * (speed 1.0x + boost 100% only — Guardrail #7), and the session keeps
+     * playing as the existing foreground activity (onPause never pauses).
+     */
+    private void toggleGhostMode() {
+        if (ghostMode) exitGhostMode();
+        else enterGhostMode();
+    }
+
+    private void enterGhostMode() {
+        if (ghostMode) return;
+        ghostMode = true;
+        try {
+            ghostSurfaceWasAttached = videoHost != null && videoHost.getVisibility() == View.VISIBLE;
+            if (player != null) player.clearVideoSurface();      // release the video plane
+            if (videoHost != null) videoHost.setVisibility(View.GONE);
+            if (hud != null) hud.setVisibility(View.GONE);
+            if (subLayer != null) subLayer.setVisibility(View.GONE);
+            getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(Color.BLACK));
+            applyAudioOffload(true);
+            refreshStatusBadges();
+            flash("Ghost Mode — screen-off audio");
+            Diag.i("ghost", "entered (surface detached, offload armed)");
+        } catch (Throwable t) {
+            Diag.w("ghost", "enter: " + t);
+        }
+    }
+
+    private void exitGhostMode() {
+        if (!ghostMode) return;
+        ghostMode = false;
+        try {
+            if (videoHost != null) videoHost.setVisibility(View.VISIBLE);
+            if (subLayer != null) subLayer.setVisibility(View.VISIBLE);
+            if (player != null && surface != null && surface.getHolder().getSurface() != null
+                    && surface.getHolder().getSurface().isValid()) {
+                player.setVideoSurface(surface.getHolder().getSurface());
+            } else if (player != null && surface != null) {
+                player.setVideoSurfaceView(surface);
+            }
+            applyAudioOffload(false);
+            refreshStatusBadges();
+            flash("Ghost Mode off");
+            Diag.i("ghost", "exited (surface re-attached)");
+        } catch (Throwable t) {
+            Diag.w("ghost", "exit: " + t);
+        }
+    }
+
+    /**
+     * v3.5.0.a — THE AUDIO OFFLOAD LANE (Guardrail #7): ENABLED only while
+     * Ghost Mode owns a 1.0x / boost-100% session; DISABLED otherwise (a
+     * non-1.0x speed or an active boost always forces it off — the sink would
+     * drop it anyway; the app-side law makes it deterministic + probe-able).
+     */
+    private void applyAudioOffload(boolean ghostSession) {
+        try {
+            if (player == null) return;
+            float speed = 1f;
+            try { speed = player.getPlaybackParameters().speed; } catch (Throwable ignored) { }
+            boolean boostIdle = volumeBoostPct() <= 100;
+            boolean engage = ghostSession && Math.abs(speed - 1f) < 0.01f && boostIdle;
+            androidx.media3.common.TrackSelectionParameters tsp = player.getTrackSelectionParameters();
+            androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences p =
+                    tsp.audioOffloadPreferences;
+            int now = p.audioOffloadMode;
+            int want = engage
+                    ? androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                    : androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED;
+            if (now == want) {
+                // v3.5.0.a Phase 3 — still reconcile the DRC lane (the offload
+                // state owns it — offload always wins, Guardrail #7).
+                offloadEngaged = engage;
+                applyDrcNight();
+                return;
+            }
+            player.setTrackSelectionParameters(tsp.buildUpon().setAudioOffloadPreferences(
+                    p.buildUpon().setAudioOffloadMode(want).build()).build());
+            offloadEngaged = engage;
+            // v3.5.0.a Phase 3 — the DRC compressor yields while offload owns the
+            // session (offload bypasses the effects pipeline) and re-attaches
+            // on exit — one lane, deterministic + probe-able.
+            applyDrcNight();
+            Diag.i("offload", "audio offload → " + (engage ? "ENABLED" : "DISABLED"));
+        } catch (Throwable t) {
+            Diag.w("offload", "apply: " + t);
+        }
+    }
+
+    /** The live volume-boost percent (100 = off). */
+    private int volumeBoostPct() {
+        try {
+            return Math.max(100, AppPrefs.safeGetInt(prefs, AppPrefs.K_VOLUME_BOOST, 100));
+        } catch (Throwable t) { return 100; }
+    }
+
+    /** v3.5.0.a — apply the persisted video-effects preset to the live player. */
+    private void applyVideoEffectsPreset() {
+        try {
+            CinemaVideoEffects.apply(player, this, CinemaVideoEffects.read(prefs),
+                    CinemaVideoEffects.readStrength(prefs));
+        } catch (Throwable t) {
+            Diag.w("fx", "apply: " + t);
+        }
+        refreshStatusBadges();
+    }
+
+    /** v3.5.0.a Phase 3 — apply K_DEFAULT_SPEED once per playback start. */
+    private void applyDefaultSpeedOnce() {
+        try {
+            if (defaultSpeedApplied) return;
+            defaultSpeedApplied = true;
+            int pm = AppPrefs.defaultSpeedPm(prefs);
+            if (pm != 1000) {
+                applySpeed(pm / 1000f);
+                flash(String.format(Locale.US, "default %.2gx", pm / 1000f));
+                Diag.i("player", "default speed " + (pm / 1000f) + "x applied (K_DEFAULT_SPEED)");
+            }
+        } catch (Throwable t) {
+            Diag.w("player", "default speed: " + t);
+        }
+    }
+
+    /** v3.5.0.a Phase 3 — refresh the HUD status badge strip (FX · GHOST · A→B · locked). */
+    private void refreshStatusBadges() {
+        try {
+            if (chrome == null) return;
+            String fx = CinemaVideoEffects.read(prefs);
+            String ab = abLoopB > 0 ? "A→B"
+                    : (abLoopA >= 0 ? "A…" : null);
+            float live = 1f;
+            try { if (player != null) live = player.getPlaybackParameters().speed; }
+            catch (Throwable ignored) { }
+            String speed = speedLocked || Math.abs(live - 1f) > 0.005f
+                ? String.format(Locale.US, "%.2gx locked", live) : null;
+            CinemaHud.paintStatusBadges(chrome, fx, ghostMode, ab, speed);
+        } catch (Throwable t) {
+            Diag.w("hud", "badges: " + t);
+        }
+    }
+
+    /** v3.5.0.a — the live Video Effects sheet (the wheel's entry): the clean
+     *  20dp CinemaSheets implementation (preset grid + strength tiers + live
+     *  preview — the deep TRAP #2 fix; the old inline list is dead). */
+    private void openVideoEffectsSheet() {
+        try {
+            if (fxSheet != null) { fxSheet.dismiss(); fxSheet = null; return; }
+            fxSheet = CinemaSheets.videoEffects(this, prefs, sheetOps());
+            applyStudioStyle();
+        } catch (Throwable t) {
+            Diag.w("fx", "sheet: " + t);
+        }
+    }
+
+    /** v3.5.0.a — the first-launch gesture guide (replayable from Player Settings). */
+    private void maybeShowGestureGuide() {
+        if (AppPrefs.playerGuideSeen(prefs)) return;
+        main.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            CinemaGuideOverlay.show(this, rootView, prefs, new CinemaGuideOverlay.Host() {
+                @Override public void guideDemoEffects() { }
+                @Override public void guideDemoGhost() { }
+            });
+        }, 600);
+    }
+
+    // ═════════════════════════════════════════════════════════════════
+    // v3.5.0.a Phase 5 — THE LIVE CAPTION LANE (LiveCaptionBridge wiring)
+    // ═══════════════════════════════════════════════════════════════
+
+    /** Create (once) + return the live caption bridge host. */
+    private LiveCaptionBridge liveCaptionBridge() {
+        if (liveCaptionBridge != null) return liveCaptionBridge;
+        liveCaptionBridge = LiveCaptionBridge.create(new LiveCaptionBridge.Host() {
+            @Override public void postOnMain(Runnable r) { main.post(r); }
+            @Override public FrameLayout root() { return rootView; }
+            @Override public String activeLang() { return PlayActivity.this.activeLang; }
+            @Override public String geminiKey() { return AppPrefs.geminiApiKey(prefs); }
+            @Override public SharedPreferences prefs() { return prefs; }
+            @Override public java.io.File filesDir() { return getFilesDir(); }
+            @Override public void bridgeDiag(String line) { Diag.i("lcap", line); }
+        });
+        return liveCaptionBridge;
+    }
+
+    /**
+     * v3.5.0.a Phase 5 — THE LIVE ARM/DISARM SYNC: on a LIVE stream the bridge
+     * arms AND the native text track lane is RE-ENABLED (the VOD contract
+     * disables TRACK_TYPE_TEXT because our own cue engine owns subtitles — a
+     * live stream's rolling captions NEED the native lane). On a VOD it
+     * disarms + the text lane returns to the VOD contract (disabled).
+     */
+    private void syncLiveCaption() {
+        try {
+            LiveCaptionBridge bridge = liveCaptionBridge();
+            if (live) {
+                if (!bridge.armed()) {
+                    bridge.arm();
+                    if (player != null && !liveTextLaneOn) {
+                        player.setTrackSelectionParameters(player.getTrackSelectionParameters()
+                                .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build());
+                        liveTextLaneOn = true;
+                        Diag.i("lcap", "live stream: text track lane re-enabled for live captions");
+                    }
+                }
+            } else {
+                if (bridge.armed()) {
+                    bridge.disarm();
+                    if (player != null && liveTextLaneOn) {
+                        player.setTrackSelectionParameters(player.getTrackSelectionParameters()
+                                .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
+                        liveTextLaneOn = false;
+                        Diag.i("lcap", "VOD: text track lane returned to the VOD contract");
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Diag.w("lcap", "sync: " + t);
+        }
+    }
 
     /** v3.4.6.l — the double-tap curved ripple: a translucent pill on the tapped
      *  half, mounted on the ROOT FrameLayout (the v3.3.1 crash-prevention law:

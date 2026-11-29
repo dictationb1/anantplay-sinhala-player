@@ -211,16 +211,20 @@ void main() {
       final onboarding = repo('lib/anantplay/onboarding_screen.dart');
       expect(onboarding.contains('setOnboardingStage(page)'), isTrue,
           reason: '_onPageChanged persists the stage immediately');
+      // v3.5.0.a — the seed law: max(widget.initialStage, the live persisted
+      // stage) — a remount can never sit below the store (the Slide-1 kill).
       expect(
-          onboarding.contains(
-              'late int _page =\n      AppState.of(context).settings.onboardingStage.clamp(0, 5);'),
-          isTrue,
+          onboarding.contains('late int _page = _seedStage;'), isTrue,
           reason: '_page initializes from the SAME persisted stage as the '
               'PageController (the auto-return Slide-1 reset kill)');
       expect(
           onboarding.contains(
-              'initialPage: AppState.of(context).settings.onboardingStage.clamp(0, 5)'),
+              'PageController(initialPage: _seedStage)'),
           isTrue);
+      expect(onboarding.contains('int get _seedStage'), isTrue);
+      expect(onboarding.contains('didUpdateWidget(OnboardingScreen old)'),
+          isTrue,
+          reason: 'a live persisted stage ahead of the page re-syncs it');
     });
 
     test('NO cold-launch wizard flash: the hydration gate holds the shell',
@@ -515,45 +519,48 @@ void main() {
       expect(banner.contains('maxLines: 3'), isTrue);
     });
 
-    test('the deep probe denominators are honest: 90 native + 14 Dart = 104',
+    test('the deep probe denominators are honest: 96 native + 16 Dart = 112',
         () {
       final help = repo('lib/anantplay/help_screen.dart');
       final dart = repo('lib/anantplay/deep_troubleshooter.dart');
-      // v3.5.0 — Domain N adds six native probes (85..90), so the Dart layer
-      // starts at 91 and the merged matrix is 90 + 14 = 104. The counter, the
-      // bar and the verdict all read the ONE total, and no stale 64/73/78/84/98
-      // denominator may survive anywhere.
+      // v3.5.0.a — Domain P adds six native probes (91..96), so the Dart
+      // layer starts at 97 and the merged matrix is 96 + 16 = 112. The
+      // counter, the bar and the verdict all read the ONE total, and no
+      // stale 64/73/78/84/98/104 denominator may survive anywhere.
       // the counter string the HelpScreen actually renders
-      expect(help.contains(r'Running 104 deep feature probes… $_done/104'),
+      expect(help.contains(r'Running 120 deep feature probes… $_done/120'),
           isTrue);
-      expect(help.contains('90 native + 14 Dart-layer probes'), isTrue);
-      expect(dart.contains('static const int firstId = 91;'), isTrue);
-      expect(dart.contains('1..104 (90 native + 14 Dart)'), isTrue);
-      for (final stale in ['firstId = 85', 'firstId = 84',
-          '1..98 (84 native + 14 Dart)', '1..98 with zero gaps']) {
+      expect(help.contains('104 native + 16 Dart-layer probes'), isTrue);
+      expect(dart.contains('static const int firstId = 105;'), isTrue);
+      expect(dart.contains('1..120 (104 native + 16 Dart)'), isTrue);
+      for (final stale in ['firstId = 85', 'firstId = 84', 'firstId = 91',
+          '1..98 (84 native + 14 Dart)', '1..98 with zero gaps',
+          '1..104 (90 native + 14 Dart)']) {
         expect(dart.contains(stale), isFalse, reason: '$stale is dead');
       }
     });
 
-    test('the CI emulator gate requires 90 live probes (no stale 64/73/78/84)',
+    test('the CI emulator gate requires 96 live probes (no stale 64/73/78/84/90)',
         () {
-      // v3.5.0 — Domain N adds six native probes (85..90), so the emulator
-      // floor is 90 and the merged HelpScreen total is 104. The suite's repo()
+      // v3.5.0.a — Domain P adds six native probes (91..96), so the emulator
+      // floor is 96 and the merged HelpScreen total is 112. The suite's repo()
       // is cwd-relative (cwd = ui/), so the workflow path is '../…'.
       final wk = repo('../.github/workflows/build-apk.yml');
-      expect(wk.contains('-lt 90 '), isTrue);
+      expect(wk.contains('-lt 104 '), isTrue);
       expect(wk.contains('total >= 90'), isFalse,
           reason: 'the assert is the shell -lt 90 form, not a prose token');
       for (final stale in ['-lt 64', '-lt 73', '-lt 78', '-lt 84']) {
         expect(wk.contains(stale), isFalse, reason: '$stale is a stale denominator');
       }
-      expect(wk.contains('90-probe'), isTrue);
-      // v3.5.0 — a bare "-probe" scan is meaningless (the per-probe table's
+      expect(wk.contains('104-probe'), isTrue);
+      // v3.5.0.a — a bare "-probe" scan is meaningless (the per-probe table's
       // sed captures the verdict group, and the prose legitimately says
-      // "90-probe"), so this asserts the ONE current label and the ABSENCE of
+      // "96-probe"), so this asserts the ONE current label and the ABSENCE of
       // the OLD numbered labels, each of which is a complete literal here.
-      expect(wk.contains('LIVE 90-probe deep probe'), isTrue,
-          reason: 'the job summary names the 90-probe matrix');
+      expect(wk.contains('LIVE 104-probe deep probe'), isTrue,
+          reason: 'the job summary names the 96-probe matrix');
+      expect(wk.contains('LIVE 90-probe deep probe'), isFalse,
+          reason: 'the retired v3.5.0 label is gone');
       for (final stale in ['LIVE 64-probe deep probe', 'LIVE 73-probe deep probe',
           'LIVE 78-probe deep probe', 'LIVE 84-probe deep probe']) {
         expect(wk.contains(stale), isFalse, reason: '$stale is stale');

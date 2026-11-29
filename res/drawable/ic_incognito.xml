@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v3.5.0.a Phase 4 — the Ghost (incognito) tab glyph: hat + glasses, drawn
+     in the house stroke grammar (1.8 round cap/join, tint-ready white). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M6.2,9 C7.6,4.6 16.4,4.6 17.8,9 M4.4,9.4 L19.6,9.4" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M6.2,14.6 a2.5,2.5 0 1 0 5,0 a2.5,2.5 0 1 0 -5,0 M12.8,14.6 a2.5,2.5 0 1 0 5,0 a2.5,2.5 0 1 0 -5,0 M11.2,14.6 L12.8,14.6" />
+</vector>

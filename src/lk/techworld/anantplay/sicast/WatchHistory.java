@@ -263,6 +263,12 @@ public final class WatchHistory {
                 if (!first) sb.append(',');
                 first = false;
                 sb.append('{')
+                  // v3.5.0.a — THE DEAD-BUTTON ROOT-CAUSE KILL (video_3 06:13–06:46):
+                  // toJson never emitted "key", the Dart HistoryItem read map['key']
+                  // (default '') and EVERY remove('') call matched nothing — the
+                  // per-row ×, Clear-all and the optimistic removals all round-tripped
+                  // back to the same rows. The dedupe identity now ships in the row.
+                  .append("\"key\":").append(MiniJson.quote(it.key())).append(',')
                   .append("\"title\":").append(MiniJson.quote(it.title)).append(',')
                   .append("\"url\":").append(MiniJson.quote(it.url)).append(',')
                   .append("\"headers\":").append(MiniJson.quote(it.headers)).append(',')

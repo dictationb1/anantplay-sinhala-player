@@ -75,6 +75,15 @@ final class CinemaHud {
         View bufferRing;
         boolean buffering = false;
         boolean lastPlaying = false;
+        // v3.5.0.a Phase 3 — THE HUD STATUS BADGE STRIP (TRAP #2's CinemaHud
+        // side): compact live pills under the title for the active Video
+        // Effect · Ghost Mode · A-B Loop · Locked Speed. All GONE by default;
+        // PlayActivity paints them. Taps are wired by the host (main thread).
+        LinearLayout badgeStrip;
+        TextView fxBadge;
+        TextView ghostBadge;
+        TextView abBadge;
+        TextView speedBadge;
     }
 
     /** The one-click surface the HUD needs from its host. */
@@ -223,6 +232,26 @@ final class CinemaHud {
             "Player settings", v -> ops.onPlayerSettings()), new LinearLayout.LayoutParams(
             UiCard.dp(a, 44), UiCard.dp(a, 44)));
         zones.addView(c.topBar, new LinearLayout.LayoutParams(-1, -2));
+
+        // v3.5.0.a Phase 3 — THE STATUS BADGE STRIP (under the title row,
+        // above the transport): FX · GHOST · A→B · locked-speed pills, all
+        // GONE until the host paints them (paintStatusBadges).
+        c.badgeStrip = new LinearLayout(a);
+        c.badgeStrip.setOrientation(LinearLayout.HORIZONTAL);
+        c.badgeStrip.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.badgeStrip.setPadding(0, UiCard.dp(a, 2), 0, UiCard.dp(a, 2));
+        c.badgeStrip.setVisibility(View.GONE);
+        c.fxBadge = badgePill(a, "Active video effect");
+        c.ghostBadge = badgePill(a, "Ghost mode active");
+        c.abBadge = badgePill(a, "A-B loop");
+        c.speedBadge = badgePill(a, "Locked playback speed");
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(-2, -2);
+        pillLp.rightMargin = UiCard.dp(a, 6);
+        c.badgeStrip.addView(c.fxBadge, pillLp);
+        c.badgeStrip.addView(c.ghostBadge, pillLp);
+        c.badgeStrip.addView(c.abBadge, pillLp);
+        c.badgeStrip.addView(c.speedBadge, pillLp);
+        zones.addView(c.badgeStrip, new LinearLayout.LayoutParams(-1, -2));
 
         // ── ZONE 2 — CENTRE (the floating transport) ──────────────────────────
         LinearLayout center = new LinearLayout(a);
@@ -442,6 +471,62 @@ final class CinemaHud {
     }
 
     // ── the 220 ms show/hide with the subtle vertical slide ───────────────────
+
+    /** v3.5.0.a Phase 3 — one compact status pill for the badge strip. */
+    static TextView badgePill(Activity a, String description) {
+        TextView pill = new TextView(a);
+        pill.setTextColor(0xFFE8F1FF);
+        pill.setTextSize(10.5f);
+        pill.setTypeface(Typeface.DEFAULT_BOLD);
+        pill.setGravity(Gravity.CENTER);
+        pill.setMaxLines(1);
+        pill.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        pill.setContentDescription(description);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0x6614202B);                    // the dark-glass pill
+        bg.setCornerRadius(UiCard.dp(a, 999));
+        bg.setStroke(UiCard.dp(a, 1), 0x667DD3FC);
+        pill.setBackground(bg);
+        pill.setPadding(UiCard.dp(a, 10), UiCard.dp(a, 3), UiCard.dp(a, 10), UiCard.dp(a, 3));
+        pill.setClickable(true);
+        pill.setVisibility(View.GONE);
+        pill.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        return pill;
+    }
+
+    /**
+     * v3.5.0.a Phase 3 — paint the four status badges (visibility + text).
+     * Idempotent, main-thread, zero animators (a plain text/visibility set —
+     * the strip rides the HUD's own show/hide animation).
+     *
+     * @param fx    the active Video Effect label, or null/"Off (Original)" = none
+     * @param ghost true while Ghost Mode owns the session
+     * @param ab    the A-B Loop label ("A→B" / "A…"), or null = idle
+     * @param speed the locked-speed label ("1.75x locked"), or null = no lock
+     */
+    static void paintStatusBadges(Chrome c, String fx, boolean ghost, String ab, String speed) {
+        if (c == null || c.badgeStrip == null) return;
+        setBadge(c.fxBadge, fx != null && !fx.startsWith("Off") ? "FX · " + fx : null);
+        setBadge(c.ghostBadge, ghost ? "GHOST" : null);
+        setBadge(c.abBadge, ab);
+        setBadge(c.speedBadge, speed);
+        boolean any = (c.fxBadge != null && c.fxBadge.getVisibility() == View.VISIBLE)
+                || (c.ghostBadge != null && c.ghostBadge.getVisibility() == View.VISIBLE)
+                || (c.abBadge != null && c.abBadge.getVisibility() == View.VISIBLE)
+                || (c.speedBadge != null && c.speedBadge.getVisibility() == View.VISIBLE);
+        c.badgeStrip.setVisibility(any ? View.VISIBLE : View.GONE);
+    }
+
+    /** Show/hide one badge (null text hides it; non-empty shows it). */
+    private static void setBadge(TextView pill, String text) {
+        if (pill == null) return;
+        if (text == null || text.isEmpty()) {
+            pill.setVisibility(View.GONE);
+        } else {
+            pill.setText(text);
+            pill.setVisibility(View.VISIBLE);
+        }
+    }
 
     static void show(Chrome c) {
         if (c == null) return;

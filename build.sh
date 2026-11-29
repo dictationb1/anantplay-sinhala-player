@@ -53,9 +53,9 @@ done
 # (v3.4.6: no silent platform fallback — the release always compiles against android-36)
 TARGET_SDK=36
 LIBS=$(ls libs/*.jar | tr '\n' ':')
-VERSION_NAME=${VERSION_NAME:-3.5.0}
-VERSION_CODE=${VERSION_CODE:-30500}
-PREV_VERSION_CODE=${PREV_VERSION_CODE:-30419}   # v3.5.0 — the last released build (v3.4.6.m)
+VERSION_NAME=${VERSION_NAME:-3.5.0.a}
+VERSION_CODE=${VERSION_CODE:-30501}
+PREV_VERSION_CODE=${PREV_VERSION_CODE:-30500}   # v3.5.0.a — the last released build (v3.5.0)
 # v3.4.6.m — THE PROBE IDENTITY this APK must still satisfy (98 total, one
 # sequential sequence with zero collisions): 90 NATIVE probes (DeepProbe ids
 # 1..90 = A..N, run live on the Android 36 emulator) + 14 Dart audits (ids

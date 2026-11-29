@@ -2,7 +2,10 @@ package lk.techworld.anantplay.sicast;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.GestureDetector;
@@ -10,32 +13,33 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * v3.4.6.l — THE NEXT-LEVEL GESTURE ENGINE (the second module of the modular
- * cinema player; studied clean-room against Next Player's stacked gesture
- * states — NO GPL-3 source copied, the repository stays LGPL-3.0-only).
+ * v3.5.0.a — THE NEXT-LEVEL MORPHE GESTURE ENGINE.
  *
- * <p>THE FULL SET, every piece individually toggleable through AppPrefs:
+ * <p>Everything v3.4.6 shipped (single tap · double-tap ±seek · brightness /
+ * volume vertical swipes · live scrub · pinch Fit⇄Fill) plus the full
+ * Morphe-inspired hold-and-drag layer ({@link HoldGesture} — adapted from
+ * MorpheApp/morphe-patches PR #5099, GPL-3.0, attribution in THIRD_PARTY.md):
  *
  * <ul>
- *   <li><b>single tap</b> — toggle the HUD chrome (220 ms fade);</li>
- *   <li><b>double-tap left / right</b> — cumulative ±seek with a translucent
- *       curved ripple overlay + a stacking "−10 s / −20 s" indicator
- *       (K_DOUBLE_TAP_SEC: 5/10/15/30 s, default 10);</li>
- *   <li><b>left vertical swipe</b> — brightness capsule (icon + progress bar +
- *       percentage, fading out cleanly);</li>
- *   <li><b>right vertical swipe</b> — volume capsule (same design);</li>
- *   <li><b>horizontal swipe anywhere</b> — live scrub pill
- *       ("01:24 / 10:34 (+00:15)" updating the seekbar in real time, seeking
- *       on finger release — the full width spans exactly ±2 minutes);</li>
- *   <li><b>long-press hold</b> — a top-center "2.0x speed" pill while held
- *       (K_LONG_PRESS_SPEED: 1.5x / 2.0x / 2.5x), snapping back on release;</li>
- *   <li><b>two-finger pinch</b> — cycles Fit ↔ Fill with a floating aspect
- *       pill (K_PINCH_ZOOM).</li>
+ *   <li><b>press &amp; hold (550 ms)</b> — the top frosted Speed Ruler capsule
+ *       rises with the 10 stops (0.25x … 3.00x); playback jumps to the
+ *       configured hold speed ({@link AppPrefs#K_LONG_PRESS_SPEED});</li>
+ *   <li><b>slide sideways</b> — real-time speed scrub across the ruler with a
+ *       haptic detent at every stop (PRECISE near the neutral point, THROTTLE
+ *       paces further out, COASTING back);</li>
+ *   <li><b>pull down</b> — the glowing bottom Lock Zone fills; releasing when
+ *       ARMED locks the speed (a compact top badge shows it — tap to reset
+ *       1.0x);</li>
+ *   <li><b>drag up</b> — the {@link CinemaRadialMenu} fans out around the
+ *       thumb (Loop · Save frame · Video Effects · Ghost Mode · Lock screen ·
+ *       Subtitles · Tracks/Quality); release runs the hovered action. When
+ *       K_RADIAL_TRIGGER == "tap" a center-edge trigger chip opens it
+ *       instead.</li>
  * </ul>
  *
  * <p>Every gesture while LOCKED is swallowed except the unlock affordance
@@ -59,14 +63,23 @@ final class CinemaGestures {
         void scrubPreview(long targetMs, long deltaMs);  // the live pill text
         void scrubCommit(long targetMs);            // release → seek
         void hideGesturePills();                    // capsules/pills fade
-        void holdSpeedStart(float speed);
-        void holdSpeedEnd();
         void pinchZoom(boolean out);                // true = spread = Fill
         void pinchLabel(String text);               // the floating aspect pill
-        /** v3.4.6.m — REAL LOCK belt & braces: false while the host is locked
-         *  (the host's dispatchTouchEvent is the primary law — this gate just
-         *  makes the gesture engine itself agree with it). */
+        /** v3.4.6.m — REAL LOCK belt & braces. */
         boolean controlsAvailable();
+
+        // ── v3.5.0.a — the Morphe hold-and-drag lane ────────────────────────
+        /** Live player speed during the hold; `stepped` = a ruler stop crossed (detent haptic). */
+        void holdSpeedSet(float speed, boolean stepped);
+        /** The gesture finished: locked=true persists `speed` (K_PLAY_SPEED) and shows
+         *  the locked badge; locked=false restores the pre-press speed. */
+        void holdSpeedLock(float speed, boolean locked);
+        /** True while the locked-speed badge is showing (a plain hold+release unlocks). */
+        boolean speedLocked();
+        /** The radial wheel's actions (built by the host from live player state). */
+        CinemaRadialMenu.Item[] radialItems();
+        /** A radial wheel action fired (main thread). */
+        void onRadialAction(String id, String label);
     }
 
     // ── BUILD & WIRE ────────────────────────────────────────────────────────
@@ -122,12 +135,94 @@ final class CinemaGestures {
         // the swipe state machine
         final float[] startY = {0f}, startX = {0f};
         final long[] startPos = {0L}, previewTo = {-1L};
-        final int[] mode = {0};   // 0 none · 1 brightness · 2 volume · 3 scrub
+        final int[] mode = {0};   // 0 none · 1 brightness · 2 volume · 3 scrub · 4 HOLD lane
 
-        // the long-press hold lane (550 ms, cancelled by any real movement)
+        // ══ v3.5.0.a — THE MORPHE HOLD LANE ═════════════════════════════════
+        final SpeedRuler ruler = new SpeedRuler(a);
+        final LockZone lockZone = new LockZone(a);
+        final float[] holdStartX = {0f}, holdStartY = {0f};
+        final float[] lastHoldX = {0f}, lastHoldY = {0f};
+        final CinemaRadialMenu[] radial = {null};
+        final HoldGesture[] hold = {null};
+        final Runnable holdTick = new Runnable() {
+            @Override public void run() {
+                if (hold[0] == null) return;
+                hold[0].tick(System.currentTimeMillis());
+                if (hold[0].state() == HoldGesture.State.SPEED_ADJUST) {
+                    root.postDelayed(this, 33);   // ~30 Hz while throttling
+                }
+            }
+        };
+        final HoldGesture.Listener holdListener = new HoldGesture.Listener() {
+            @Override public void onStateChanged(HoldGesture.State prev, HoldGesture.State cur) {
+                if (cur == HoldGesture.State.HOLD_SPEED) {
+                    ruler.show(hold[0].speed());
+                } else if (cur == HoldGesture.State.LOCK_TARGET) {
+                    lockZone.show(hold[0].speed());
+                } else if (cur == HoldGesture.State.LAUNCHER) {
+                    ruler.hide();
+                    lockZone.hide();
+                    openRadial(a, root, ops, holdStartX[0], holdStartY[0], lastHoldX[0], lastHoldY[0]);
+                } else if (cur == HoldGesture.State.IDLE) {
+                    ruler.hide();
+                    lockZone.hide();
+                }
+            }
+            @Override public void onSpeedChanged(float speed, boolean stepped) {
+                ruler.setSpeed(speed, stepped);
+                ops.holdSpeedSet(speed, stepped);
+                lockZone.setSpeed(speed);
+                if (stepped) UiCard.haptic(root, 0);   // the ruler detent
+            }
+            @Override public void onAdjustChanged(HoldGesture.Adjust adjust, int direction) {
+                ruler.setAdjust(adjust, direction);
+            }
+            @Override public void onNeutralMoved() { }
+            @Override public void onLockProgress(float progress, boolean armed) {
+                lockZone.setProgress(progress, armed);
+                if (armed && !lockZone.wasArmed()) UiCard.haptic(root, 2);   // the ARM detent
+            }
+            @Override public void onLauncherMoved(float x, float y) {
+                lastHoldX[0] = x; lastHoldY[0] = y;
+                if (radial[0] != null) radial[0].finger(x, y);
+            }
+            @Override public void onFinished(HoldGesture.Outcome outcome, float speed) {
+                root.removeCallbacks(holdTick);
+                if (radial[0] != null) {
+                    if (outcome == HoldGesture.Outcome.LAUNCHER) radial[0].release();
+                    else radial[0].cancel();
+                    radial[0] = null;
+                }
+                switch (outcome) {
+                    case LOCK:
+                        ops.holdSpeedLock(speed, true);
+                        break;
+                    case UNLOCK:
+                        ops.holdSpeedLock(speed, false);
+                        break;
+                    default:
+                        ops.holdSpeedLock(speed, false);
+                        break;
+                }
+            }
+        };
+        hold[0] = new HoldGesture(holdListener);
+
         final Runnable holdStart = () -> {
-            float speed = AppPrefs.longPressSpeedPerMille(prefs) / 1000f;
-            ops.holdSpeedStart(speed);
+            if (mode[0] != 0 && mode[0] != 4) return;
+            mode[0] = 4;
+            holdStartX[0] = startX[0];
+            holdStartY[0] = startY[0];
+            lastHoldX[0] = startX[0];
+            lastHoldY[0] = startY[0];
+            float holdSpeed = AppPrefs.longPressSpeedPerMille(prefs) / 1000f;
+            float roomLeft = Math.max(0, startX[0]);
+            float roomRight = Math.max(0, root.getWidth() - startX[0]);
+            float roomBelow = Math.max(0, root.getHeight() - startY[0]);
+            hold[0].begin(startX[0], startY[0],
+                    new HoldGesture.Room(roomLeft, roomRight, roomBelow),
+                    holdSpeed, ops.speedLocked());
+            root.postDelayed(holdTick, 33);
         };
 
         root.setOnTouchListener((v, e) -> {
@@ -147,6 +242,11 @@ final class CinemaGestures {
                     v.postDelayed(holdStart, 550);
                     return true;
                 case MotionEvent.ACTION_MOVE: {
+                    // ══ the HOLD lane owns the stream once armed ══
+                    if (mode[0] == 4) {
+                        hold[0].move(e.getX(), e.getY(), System.currentTimeMillis());
+                        return true;
+                    }
                     float dx = e.getX() - startX[0], dy = e.getY() - startY[0];
                     if (mode[0] == 0) {
                         if (Math.abs(dy) > UiCard.dp(v.getContext(), 18) && Math.abs(dy) > Math.abs(dx) * 1.4f) {
@@ -161,7 +261,6 @@ final class CinemaGestures {
                     // any real movement means the user is swiping, not holding
                     if (Math.abs(dx) > UiCard.dp(v.getContext(), 16) || Math.abs(dy) > UiCard.dp(v.getContext(), 16)) {
                         v.removeCallbacks(holdStart);
-                        ops.holdSpeedEnd();
                     }
                     if (mode[0] == 1) {
                         ops.brightnessBy(dy - UiCard.dp(v.getContext(), 40));
@@ -178,16 +277,43 @@ final class CinemaGestures {
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    v.removeCallbacks(holdStart);
+                    if (mode[0] == 4) {
+                        if (e.getActionMasked() == MotionEvent.ACTION_UP) hold[0].release();
+                        else hold[0].cancel();
+                        mode[0] = 0;
+                        return true;
+                    }
                     if (mode[0] == 3 && previewTo[0] >= 0) ops.scrubCommit(previewTo[0]);
                     if (mode[0] != 0) ops.hideGesturePills();
                     mode[0] = 0;
-                    v.removeCallbacks(holdStart);
-                    ops.holdSpeedEnd();
                     return true;
                 default:
                     return false;
             }
         });
+    }
+
+    /** Open (or re-center) the radial wheel on the player root. */
+    private static void openRadial(Activity a, FrameLayout root, Ops ops,
+                                   float pressX, float pressY, float fingerX, float fingerY) {
+        try {
+            CinemaRadialMenu.Item[] items = ops == null ? null : ops.radialItems();
+            if (items == null || items.length == 0) return;
+            root.post(() -> {
+                try {
+                    CinemaRadialMenu.open(a, root, items, (id, label) -> {
+                        try { ops.onRadialAction(id, label); } catch (Throwable t) {
+                            Diag.w("radial", "action: " + t);
+                        }
+                    }, pressX, pressY, fingerX, fingerY);
+                } catch (Throwable t) {
+                    Diag.w("radial", "open: " + t);
+                }
+            });
+        } catch (Throwable t) {
+            Diag.w("radial", "open: " + t);
+        }
     }
 
     // ── the gesture feedback views (built once by the host) ───────────────────
@@ -199,13 +325,6 @@ final class CinemaGestures {
     static TextView scrubPill(Activity a) {
         TextView t = pill(a, 13f);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL), Typeface.BOLD);
-        return t;
-    }
-
-    /** The long-press speed pill: "2.0x speed" (a pill, no emoji glyph). */
-    static TextView speedPill(Activity a) {
-        TextView t = pill(a, 13.5f);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
 
@@ -230,9 +349,197 @@ final class CinemaGestures {
         return t;
     }
 
-    /** The pill's gravity params (host mounts them on the root FrameLayout). */
-    static FrameLayout.LayoutParams pillLp(Activity a, int gravity) {
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, gravity);
-        return lp;
+    // ═══════════════════════════════════════════════════════════════════════
+    // v3.5.0.a — THE SPEED RULER CAPSULE (the top frosted ruler: the 10 stops,
+    // tick marks, the live speed, the detent flash; zero blur — Guardrail #5).
+    // ═══════════════════════════════════════════════════════════════════════
+    static final class SpeedRuler extends android.view.View {
+        private float speed = 1f;
+        private float detent;                 // 1 → 0 flash on each stepped change
+        private int direction;
+        private boolean throttling;
+        private final Paint tick = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint big = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF cap = new RectF();
+
+        SpeedRuler(Activity a) {
+            super(a);
+            setVisibility(View.GONE);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            big.setColor(Color.WHITE);
+            big.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            big.setTextSize(UiCard.sp(a, 21f));
+            dim.setColor(0x66FFFFFF);
+            dim.setTextSize(UiCard.sp(a, 10.5f));
+        }
+
+        void show(float s) {
+            speed = s;
+            setVisibility(View.VISIBLE);
+            setAlpha(0f);
+            animate().cancel();
+            animate().alpha(1f).setDuration(130)
+                    .setInterpolator(new DecelerateInterpolator(1.4f)).start();
+            invalidate();
+        }
+
+        void hide() {
+            animate().cancel();
+            animate().alpha(0f).setDuration(120)
+                    .withEndAction(() -> setVisibility(View.GONE)).start();
+        }
+
+        void setSpeed(float s, boolean stepped) {
+            speed = s;
+            if (stepped) detent = 1f;
+            invalidate();
+        }
+
+        void setAdjust(HoldGesture.Adjust adjust, int dir) {
+            throttling = adjust == HoldGesture.Adjust.THROTTLE;
+            direction = dir;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            try {
+                if (detent > 0) {
+                    detent = Math.max(0, detent - 0.16f);
+                    postInvalidateOnAnimation();
+                }
+                final int w = getWidth(), h = getHeight();
+                // the frosted capsule (flat dark glass, hairline rim)
+                tick.setStyle(Paint.Style.FILL);
+                tick.setColor(0xE60E1622);
+                cap.set(0, 0, w, h);
+                c.drawRoundRect(cap, h * 0.34f, h * 0.34f, tick);
+                tick.setStyle(Paint.Style.STROKE);
+                tick.setStrokeWidth(1);
+                tick.setColor(0x2EFFFFFF);
+                c.drawRoundRect(cap, h * 0.34f, h * 0.34f, tick);
+
+                // the 10 stops
+                float padX = h * 0.9f;
+                float usable = w - padX * 2;
+                float cy = h * 0.62f;
+                int cur = HoldGesture.stopIndex(speed);
+                for (int i = 0; i < HoldGesture.SPEED_STOPS.length; i++) {
+                    float x = padX + usable * i / (HoldGesture.SPEED_STOPS.length - 1f);
+                    boolean on = i == cur;
+                    float th = on ? h * 0.26f : h * 0.13f;
+                    float tw = on ? UiCard.dp(getContext(), 3.2f) : UiCard.dp(getContext(), 1.6f);
+                    tick.setStyle(Paint.Style.FILL);
+                    // the detent flash: the tick just crossed blazes bright
+                    int color = on ? 0xFF7DD3FC : 0x59FFFFFF;
+                    if (on && detent > 0) color = 0xFFFFFFFF;
+                    tick.setColor(color);
+                    c.drawRoundRect(x - tw / 2, cy - th, x + tw / 2, cy + th,
+                            tw / 2, tw / 2, tick);
+                    // the neighbouring labels
+                    if (i == 0 || i == HoldGesture.SPEED_STOPS.length - 1 || on
+                            || Math.abs(i - cur) == 1) {
+                        dim.setColor(on ? 0xFFFFFFFF : 0x66FFFFFF);
+                        String lbl = String.format(java.util.Locale.US,
+                                "%.2g", HoldGesture.SPEED_STOPS[i]);
+                        float lw = dim.measureText(lbl);
+                        c.drawText(lbl, x - lw / 2, h * 0.92f, dim);
+                    }
+                }
+                // the live speed above the ticks
+                String s = String.format(java.util.Locale.US, "%.2gx", speed);
+                float sw = big.measureText(s);
+                float bx = padX + usable * cur / (HoldGesture.SPEED_STOPS.length - 1f);
+                bx = Math.max(sw / 2 + 6, Math.min(w - sw / 2 - 6, bx));
+                big.setColor(Color.WHITE);
+                c.drawText(s, bx - sw / 2, h * 0.40f, big);
+                // the hint line (HOLD state vs throttle)
+                dim.setColor(0x80FFFFFF);
+                String hint = throttling
+                        ? (direction < 0 ? "◀ slower" : "faster ▶")
+                        : "slide to change speed · pull down to lock · up for actions";
+                float hw = dim.measureText(hint);
+                c.drawText(hint, w / 2f - hw / 2, h * 0.085f + UiCard.sp(getContext(), 8f), dim);
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // v3.5.0.a — THE LOCK ZONE (the glowing bottom circle that fills as the
+    // finger pulls down; ARMED at the full pull).
+    // ═══════════════════════════════════════════════════════════════════════
+    static final class LockZone extends android.view.View {
+        private float progress;
+        private boolean armed, wasArmed;
+        private float speed = 1f;
+        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF box = new RectF();
+
+        LockZone(Activity a) {
+            super(a);
+            setVisibility(View.GONE);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            text.setColor(Color.WHITE);
+            text.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            text.setTextSize(UiCard.sp(a, 13f));
+        }
+
+        boolean wasArmed() { boolean v = wasArmed; wasArmed = armed; return v; }
+
+        void show(float s) {
+            speed = s;
+            progress = 0;
+            armed = false;
+            wasArmed = false;
+            setVisibility(View.VISIBLE);
+            setAlpha(0f);
+            animate().cancel();
+            animate().alpha(1f).setDuration(120).start();
+            invalidate();
+        }
+
+        void hide() {
+            animate().cancel();
+            animate().alpha(0f).setDuration(100)
+                    .withEndAction(() -> setVisibility(View.GONE)).start();
+        }
+
+        void setSpeed(float s) { speed = s; invalidate(); }
+
+        void setProgress(float p, boolean a) {
+            progress = p;
+            armed = a;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            try {
+                final int w = getWidth(), h = getHeight();
+                float cx = w / 2f, cy = h * 0.62f;
+                float r = Math.min(w, h) * 0.30f;
+                // the plate
+                fill.setStyle(Paint.Style.FILL);
+                fill.setColor(armed ? 0x2E7DD3FC : 0xE60E1622);
+                c.drawCircle(cx, cy, r, fill);
+                // the progress ring
+                ring.setStyle(Paint.Style.STROKE);
+                ring.setStrokeWidth(UiCard.dp(getContext(), armed ? 4 : 3));
+                ring.setStrokeCap(Paint.Cap.ROUND);
+                ring.setColor(0x30FFFFFF);
+                box.set(cx - r * 0.72f, cy - r * 0.72f, cx + r * 0.72f, cy + r * 0.72f);
+                c.drawArc(box, 0, 360, false, ring);
+                ring.setColor(armed ? 0xFF7DD3FC : 0xB37DD3FC);
+                c.drawArc(box, -90, 360 * Math.max(0.02f, progress), false, ring);
+                // the label
+                String lbl = armed
+                        ? String.format(java.util.Locale.US, "Release to lock %.2gx", speed)
+                        : "Pull down to lock";
+                float tw = text.measureText(lbl);
+                text.setColor(armed ? 0xFF7DD3FC : Color.WHITE);
+                c.drawText(lbl, cx - tw / 2, cy + r * 1.55f, text);
+            } catch (Throwable ignored) { }
+        }
     }
 }

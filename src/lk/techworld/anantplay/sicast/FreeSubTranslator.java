@@ -57,6 +57,8 @@ public final class FreeSubTranslator {
         public int batches, cacheHits, requests;
         public boolean complete;                 // every cue translated
         public String error = "";                // "" when no hard failure
+        /** v3.5.0.a Phase 5 — which engine landed the batch (diagnostics). */
+        public String engines = "A/B/C";
     }
 
     /** Where the disk cache lives (filesDir/subcache). */
@@ -174,6 +176,121 @@ public final class FreeSubTranslator {
     /** The two keyless endpoints, in firing order. */
     static final String EP1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=";
     static final String EP2 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=";
+    /** v3.5.0.a Phase 5 — ENGINE C: MyMemory (keyless, ~500-byte query cap). */
+    static final String EP3 = "https://api.mymemory.translated.net/get";
+    /** v3.5.0.a Phase 5 — ENGINE D: the user's own Gemini API key (BYOK,
+     * generativelanguage.googleapis.com — only used when the key is set in
+     * Settings → Playback & Subtitles; NEVER exported in a backup, ALWAYS
+     * scrubbed by PrivacyScrubber). */
+    static final String EP4_GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent";
+    /** MyMemory's documented per-query character cap (a longer query answers
+     * 429; chunked batches stay under it). */
+    static final int MYMEMORY_CAP = 450;
+
+    // ── v3.5.0.a Phase 5 — THE TWO EXTRA ENGINES (C: MyMemory, D: Gemini BYOK) ──
+
+    /**
+     * ENGINE C — MyMemory: keyless, GET, ~450-char q cap. A batch is chunked
+     * at line boundaries into ≤450-char pieces, each translated in its own
+     * request; a chunk failure fails the whole engine C (the caller fails
+     * over). Source language is pinned en|target (MyMemory has no auto-detect
+     * — the honest tradeoff, since our batches ARE English source text).
+     */
+    static String requestMyMemory(String targetLang, String multiLineText) throws IOException {
+        String[] lines = multiLineText.split("\\n", -1);
+        List<String> chunks = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (String line : lines) {
+            if (cur.length() > 0 && cur.length() + 1 + line.length() > MYMEMORY_CAP) {
+                chunks.add(cur.toString());
+                cur.setLength(0);
+            }
+            if (cur.length() > 0) cur.append('\n');
+            cur.append(line);
+        }
+        if (cur.length() > 0) chunks.add(cur.toString());
+        List<String> out = new ArrayList<>(chunks.size());
+        for (String chunk : chunks) {
+            if (chunk.length() > MYMEMORY_CAP) throw new IOException("chunk over MyMemory cap");
+            String url = EP3 + "?q=" + URLEncoder.encode(chunk, "UTF-8")
+                    + "&langpair=en|" + URLEncoder.encode(targetLang, "UTF-8");
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection(java.net.Proxy.NO_PROXY);
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(12000);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36");
+            try {
+                int code = c.getResponseCode();
+                InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                String resp = new String(readAll(in == null ? new ByteArrayInputStream(new byte[0]) : in,
+                        512 * 1024), StandardCharsets.UTF_8);
+                if (code != 200) throw new IOException("HTTP " + code);
+                // {"responseData":{"translatedText":"…"}}
+                Object parsed = MiniJson.parse(resp.trim());
+                Object rd = MiniJson.objGet(parsed, "responseData");
+                Object text = rd instanceof Map ? MiniJson.objGet(rd, "translatedText") : null;
+                String t = text == null ? null : String.valueOf(text);
+                if (t == null || t.trim().isEmpty() || looksLikeRawJsonLeak(t))
+                    throw new IOException("MyMemory: no translatedText");
+                out.add(t);
+            } finally {
+                c.disconnect();
+            }
+        }
+        String joined = String.join(SEP, out);
+        return joined.isEmpty() ? null : joined;
+    }
+
+    /**
+     * ENGINE D — the user's own Gemini API key (BYOK): the v1beta
+     * generateContent call with the key in the x-goog-api-key header (never in
+     * the URL — never a logged query string). The prompt asks for the SAME
+     * numbered-line shape back, so decodeBatch matches as usual. The KEY IS
+     * NEVER LOGGED and never cached to disk.
+     */
+    static String requestGemini(String apiKey, String targetLang, String multiLineText) throws IOException {
+        if (apiKey == null || apiKey.trim().isEmpty()) return null;
+        HttpURLConnection c = (HttpURLConnection) new URL(EP4_GEMINI).openConnection(java.net.Proxy.NO_PROXY);
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(20000);
+        c.setDoOutput(true);
+        c.setRequestMethod("POST");
+        c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        c.setRequestProperty("x-goog-api-key", apiKey.trim());   // the header lane: the key never rides the URL
+        try {
+            String prompt = "Translate each numbered subtitle line below into "
+                    + targetLang + " (Sinhala if si). Reply with ONLY the same numbered lines, "
+                    + "one per input line, nothing else.\n" + multiLineText;
+            String body = "{\"contents\":[{\"parts\":[{\"text\":"
+                    + MiniJson.quote(prompt) + "}]}]}";
+            c.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
+            c.getOutputStream().flush();
+            int code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            String resp = new String(readAll(in == null ? new ByteArrayInputStream(new byte[0]) : in,
+                    512 * 1024), StandardCharsets.UTF_8);
+            if (code != 200) throw new IOException("HTTP " + code + " (Gemini BYOK)");
+            Object parsed = MiniJson.parse(resp.trim());
+            Object cand0 = parsed instanceof List && !((List<?>) parsed).isEmpty()
+                    ? ((List<?>) parsed).get(0) : null;
+            Object content = MiniJson.objGet(cand0, "content");
+            Object parts = MiniJson.objGet(content, "parts");
+            if (parts instanceof List) {
+                StringBuilder sb = new StringBuilder();
+                for (Object part : (List<?>) parts) {
+                    Object t = MiniJson.objGet(part, "text");
+                    if (t != null) {
+                        sb.append(String.valueOf(t));
+                        if (sb.length() > 0) sb.append('\n');
+                    }
+                }
+                String text = sb.toString().trim();
+                if (!text.isEmpty() && !looksLikeRawJsonLeak(text)) return text;
+            }
+            return null;
+        } finally {
+            c.disconnect();
+        }
+    }
 
     /** One keyless translation request. `endpoint` is EP1 or EP2 (the lab's
      *  mock server swaps in via the same seam). Returns the joined translated
@@ -208,23 +325,59 @@ public final class FreeSubTranslator {
     }
 
     /** EP1 replies [[["t1","",null,null,X],["t2",…]],…]; EP2 replies [["t1",…]] or
-     *  "t1\nt2". Extract the translated lines (best-effort, never throws — a
-     *  non-JSON reply falls back to its bare text). */
+     *  "t1\nt2". Extract the translated lines (best-effort, never throws).
+     *
+     *  <p>v3.5.0.a — THE [null,null,,null,null,null,null,[]] KILL (video_3 02:00):
+     *  the keyless endpoints answer a degenerate all-null array when a batch is
+     *  over-long or carries too many masked private-use characters. The old
+     *  bare-text fallback returned that RAW ARRAY BODY (quotes stripped) as the
+     *  "translation", and it rendered verbatim as a subtitle line. THE LAW NOW:
+     *  a reply that starts as a JSON array is ONLY ever answered by its extracted
+     *  translated strings — zero strings extracted means <b>null</b> (the caller
+     *  retries, fails over to the second endpoint, and ultimately keeps the
+     *  English), NEVER the raw body. The bare-text fallback applies ONLY to
+     *  replies that never looked like JSON at all. */
     static String parseReply(String endpointBase, String body) {
         if (body == null || body.trim().isEmpty()) return null;
         String trimmed = body.trim();
-        if (trimmed.startsWith("[")) {
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
             // both endpoints reply JSON-ish arrays; MiniJson tolerates the shape
-            // when it parses — and a parse failure falls back to bare text
+            // when it parses — and a parse failure or an extraction that yields
+            // NOTHING now degrades to null (the caller's failover lane), never
+            // to the raw body (the null-array leak).
             try {
                 StringBuilder sb = new StringBuilder();
                 collectTranslatedStrings(MiniJson.parse(trimmed), sb);
                 String joined = sb.toString();
                 if (!joined.isEmpty()) return joined;
             } catch (Throwable ignored) { }
+            return null;                     // a JSON-shaped reply with no translated strings
         }
         // plain text fallback (the t endpoint sometimes replies bare lines)
-        return trimmed.replace("\"", "").trim();
+        String bare = trimmed.replace("\"", "").trim();
+        // belt & braces: a bare line that still smells like a raw JSON array
+        // (the null-array leak) can never become a subtitle either
+        if (looksLikeRawJsonLeak(bare)) return null;
+        return bare.isEmpty() ? null : bare;
+    }
+
+    /** True when a string is a raw JSON array/object leak ("[null,null,,…]"). */
+    static boolean looksLikeRawJsonLeak(String s) {
+        if (s == null || s.length() < 2) return false;
+        String t = s.trim();
+        boolean arrayShaped = (t.startsWith("[") && t.endsWith("]"))
+                || (t.startsWith("{") && t.endsWith("}"));
+        if (!arrayShaped) return false;
+        // the leak body is only nulls, commas, brackets, quotes and spaces
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if ("[],{}\" \t\r\n:".indexOf(c) >= 0) continue;
+            if (c == 'n' && i + 3 < t.length() && t.regionMatches(i, "null", 0, 4)) { i += 3; continue; }
+            if (c == 't' && i + 3 < t.length() && t.regionMatches(i, "true", 0, 4)) { i += 3; continue; }
+            if (c == 'f' && i + 4 < t.length() && t.regionMatches(i, "false", 0, 5)) { i += 4; continue; }
+            return false;   // real translated text inside brackets — not a leak
+        }
+        return true;
     }
 
     /** Walk the nested arrays and collect the first string of every innermost
@@ -250,15 +403,27 @@ public final class FreeSubTranslator {
 
     // ── the whole-cue-list pipeline (batch → translate → decode → cache) ─────
 
-    /**
-     * Translate a cue list into `targetLang` with the full Layer-3 engine:
-     * batch-split (timestamps intact), disk cache per source hash, keyless
-     * endpoint 1 → failover endpoint 2 → retry(3) with pacing, and a
-     * NEVER-THROWS contract — on hard failure the ORIGINAL cues come back with
-     * complete=false (the player shows English rather than an error card).
-     * `sleeper` is the lab seam for the pacing waits (the app passes real sleeps).
-     */
     public static Result translate(File filesDir, List<Cue> cues, String targetLang,
+                                    java.util.function.LongConsumer sleeper) throws IOException {
+        return translate(filesDir, cues, targetLang, null, sleeper);
+    }
+
+    /**
+     * v3.5.0.a Phase 5 — THE 4-ENGINE RESILIENT FAILOVER (Tier 6):
+     *   Engine A: translate.googleapis.com (keyless)
+     *   Engine B: clients5.google.com     (keyless)
+     *   Engine C: mymemory.translated.net (keyless, chunked ≤450 chars)
+     *   Engine D: the user's own Gemini API key (BYOK — only when set;
+     *             generativelanguage.googleapis.com via the x-goog-api-key
+     *             header, the key never logged, never cached, never exported)
+     * Translate a cue list into `targetLang` with the full Layer-3 engine:
+     * batch-split (timestamps intact), disk cache per source hash, engines
+     * A→B→C→D in order with retry(3) + pacing, and a NEVER-THROWS contract —
+     * on hard failure the ORIGINAL cues come back with complete=false (the
+     * player shows English rather than an error card). `sleeper` is the lab
+     * seam for the pacing waits (the app passes real sleeps).
+     */
+    public static Result translate(File filesDir, List<Cue> cues, String targetLang, String geminiKey,
                                     java.util.function.LongConsumer sleeper) throws IOException {
         Result r = new Result();
         if (cues == null || cues.isEmpty()) return r;
@@ -289,26 +454,22 @@ public final class FreeSubTranslator {
             String reply = null;
             IOException last = null;
             for (int attempt = 0; attempt < 3 && reply == null; attempt++) {
-                for (String ep : new String[]{EP1, EP2}) {
-                    try {
-                        reply = request(ep, targetLang, joined, 6000, 12000);
-                        r.requests++;
-                        if (reply != null) break;
-                    } catch (IOException e) {
-                        last = e;
-                    }
-                }
+                // v3.5.0.a Phase 5 — THE ENGINE CHAIN A→B→C→D per attempt round
+                // (D only when the BYOK key is present).
+                reply = requestChain(targetLang, joined, geminiKey, r);
                 if (reply == null && sleeper != null && attempt < 2) {
                     sleeper.accept(1000L << attempt);        // 1 s, 2 s pacing between retries
                 }
             }
             if (reply == null) {
+                last = new IOException("all 4 translation engines failed (A googleapis, B clients5, C MyMemory"
+                        + (geminiKey == null || geminiKey.trim().isEmpty() ? " (no BYOK key)" : ", D Gemini BYOK") + ")");
                 // ══ v3.4.3 — NEVER WIPE THE ENGLISH ON A TRANSLATION FAILURE ══
                 // `out` still holds every original cue (the loop only ever REPLACES a
                 // cue after a successful decode), and complete stays false, so the
                 // player keeps showing the loaded English instead of an error card.
                 // This is asserted by the lab: a dead endpoint must return the input.
-                r.error = last == null ? "no reply" : last.getMessage();
+                r.error = last.getMessage();
                 r.cues = out;
                 r.complete = false;
                 return r;
@@ -317,7 +478,10 @@ public final class FreeSubTranslator {
             for (int i = 0; i < decoded.length; i++) {
                 Cue c = out.get(batch[0] + i);
                 String translated = decoded[i];
-                if (translated != null && !translated.isEmpty()) {
+                if (translated != null && !translated.isEmpty()
+                        // v3.5.0.a — belt & braces: a decoded line that smells
+                        // like a raw JSON leak NEVER replaces the English cue
+                        && !looksLikeRawJsonLeak(translated)) {
                     out.set(batch[0] + i, new Cue(c.i, c.t0, c.t1, c.ts, c.en, c.enf, translated));
                 }
             }
@@ -332,6 +496,51 @@ public final class FreeSubTranslator {
         // persist ONLY complete translations (a partial cache would lie later)
         if (r.complete) writeCachedSrt(cacheFile, out);
         return r;
+    }
+
+    /**
+     * v3.5.0.a Phase 5 — THE ENGINE CHAIN (A → B → C → D): fires each engine
+     * once per round in order; the first non-null reply wins. C is chunked
+     * (≤450 chars) and D only runs with a key. Returns the joined reply or
+     * null. The request counter + the BYOK marker ride the Result.
+     */
+    private static String requestChain(String targetLang, String joined, String geminiKey, Result r) {
+        // Engine A — translate.googleapis.com
+        try {
+            String rA = request(EP1, targetLang, joined, 6000, 12000);
+            r.requests++;
+            if (rA != null) return rA;
+        } catch (IOException e) {
+            Diag.w("subs", "engine A (translate.googleapis): " + e);
+        }
+        // Engine B — clients5.google.com
+        try {
+            String rB = request(EP2, targetLang, joined, 6000, 12000);
+            r.requests++;
+            if (rB != null) return rB;
+        } catch (IOException e) {
+            Diag.w("subs", "engine B (clients5): " + e);
+        }
+        // Engine C — mymemory.translated.net
+        try {
+            String rC = requestMyMemory(targetLang, joined);
+            r.requests++;
+            if (rC != null) return rC;
+        } catch (IOException | RuntimeException e) {
+            Diag.w("subs", "engine C (MyMemory): " + e);
+        }
+        // Engine D — the user's own Gemini key (BYOK), only when set
+        if (geminiKey != null && !geminiKey.trim().isEmpty()) {
+            try {
+                String rD = requestGemini(geminiKey, targetLang, joined);
+                r.requests++;
+                r.engines = "A→B→C→D (Gemini BYOK landed)";
+                if (rD != null) return rD;
+            } catch (IOException | RuntimeException e) {
+                Diag.w("subs", "engine D (Gemini BYOK): " + e);
+            }
+        }
+        return null;
     }
 
     /** The deterministic source bytes (index + timestamps + source text). */

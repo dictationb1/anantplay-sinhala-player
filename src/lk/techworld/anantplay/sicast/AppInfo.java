@@ -76,8 +76,20 @@ final class AppInfo {
     // v3.4.6.e→v3.4.6.e self-lock, the background multi-download, the
     // `No active stream to cancel` EventChannel collision, and the fake
     // PASSes in the deep troubleshooter (Probe 47's HTTP 0 lie).
-    static final String VERSION_NAME = "3.5.0";
-    static final int VERSION_CODE = 30500;
+    // v3.5.0.a (code 30501): THE NEXT-LEVEL MORPHE PLAYER + LETTER-PATCH LANE.
+    // (The previous release identity (3.5.0 / 30500) is the LIVE update tier
+    // until this letter patch ships; the silent lane pushes 3.5.0 → 3.5.0.a.)
+    // The Morphe-inspired cinema layer (HoldGesture speed ruler + release-to-lock,
+    // CinemaRadialMenu, CinemaVideoEffects on real media3-effect, Ghost Mode,
+    // CinemaGuideOverlay), the REAL NewPipeExtractor tier (ExtractorRouter +
+    // the vendored JitPack jar set), the [null,null] subtitle kill, the history
+    // key round-trip fix (Continue watching Clear all / row / × all live), the
+    // browser dock default-off kill, the 2,411-domain worldwide adblock floor,
+    // the WebView renderer-death shield wiring, the 150 ms install auto-return,
+    // the 2-minute resume recheck and the exact 7-step coach order.
+    // STRICTLY the 3.5.0.x letter ladder — never 3.6.0, never 4.0.0.
+    static final String VERSION_NAME = "3.5.0.a";
+    static final int VERSION_CODE = 30501;
     static final String NAME = "AnantPlay Sinhala Player";
     private AppInfo() { }
 }

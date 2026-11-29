@@ -143,6 +143,29 @@ class SettingsMirror {
   static const kShowBrowserDock = 'showBrowserDock';
   static const kThermalAutoProtect = 'thermalAutoProtect';
   static const kNetEngine = 'netEngine';
+  // ── v3.5.0.a — the Morphe player layer keys ─────────────────────────────
+  static const kVideoEffect = 'videoEffect';
+  static const kPlayerGuideSeen = 'playerGuideSeen';
+  static const kRadialTrigger = 'radialTrigger';
+  // ── v3.5.0.a Phase 3 — the cinema expansion keys (1:1 with AppPrefs) ────
+  /// The video-effect STRENGTH tier: 'low' | 'medium' | 'high'.
+  static const kVideoEffectStrength = 'videoEffectStrength';
+  /// The fresh-session default playback speed, per-mille (250..3000).
+  static const kDefaultSpeed = 'defaultSpeed';
+  /// The HUD overlay opacity percent (10..100, default 100).
+  static const kOverlayOpacity = 'overlayOpacity';
+  /// Hide Status Bar / immersive mode while the cinema player is up.
+  static const kHideStatusBar = 'hideStatusBar';
+  /// Audio normalization / night-mode DRC (Guardrail #7-coordinated).
+  static const kAudioDrcNight = 'audioDrcNight';
+  // ── v3.5.0.a Phase 4 — the browser full-screen toggle ────────────────────
+  static const kBrowserFullscreen = 'browserFullscreen';
+  // ── v3.5.0.a Phase 5 — the BYOK Gemini key (SENSITIVE) ────────────────────
+  /// The user's own Gemini API key (engine D of the EN→SI failover). The key
+  /// name lives here so the write lane can persist it; the VALUE never rides
+  /// the settings mirror (it is excluded from BACKUP_KEYS on the Java side,
+  /// never gathered into this map, and redacted by PrivacyScrubber).
+  static const kGeminiApiKey = 'geminiApiKey';
   static const kMidnightDimmer = 'midnightDimmer';
   static const kMidnightDimPct = 'midnightDimPct';
   static const kIndexUrl = 'indexUrl';
@@ -235,6 +258,29 @@ class SettingsMirror {
 
   /// v3.5.0 — the HTTP lane: "auto" (Cronet lane when present) | "classic".
   String get netEngine => s(kNetEngine, 'auto');
+  /// v3.5.0.a — the video-effects preset id (the CinemaVideoEffects ladder:
+  /// off · enhance · vivid · contrast · sharpen · brighten · warm ·
+  /// cb_deutan · cb_protan · cb_tritan + the Phase-3 artistic roster:
+  /// bw · night_vision · thermal · sepia · vhs · crt · retro_handheld ·
+  /// invert · cinema_night · cool_daylight).
+  String get videoEffect => s(kVideoEffect, 'off');
+  /// v3.5.0.a Phase 3 — the effect strength tier (low/medium/high).
+  String get videoEffectStrength =>
+      const ['low', 'medium', 'high'].contains(s(kVideoEffectStrength, 'medium'))
+          ? s(kVideoEffectStrength, 'medium')
+          : 'medium';
+  /// v3.5.0.a Phase 3 — the fresh-session default speed (per-mille).
+  int get defaultSpeedPm => i(kDefaultSpeed, 1000).clamp(250, 3000);
+  /// v3.5.0.a Phase 3 — the HUD overlay opacity percent.
+  int get overlayOpacityPct => i(kOverlayOpacity, 100).clamp(10, 100);
+  /// v3.5.0.a Phase 3 — immersive status-bar lane.
+  bool get hideStatusBar => b(kHideStatusBar, false);
+  /// v3.5.0.a Phase 3 — night-mode DRC lane.
+  bool get audioDrcNight => b(kAudioDrcNight, false);
+  /// v3.5.0.a Phase 4 — the browser full-screen toggle.
+  bool get browserFullscreen => b(kBrowserFullscreen, false);
+  /// v3.5.0.a — the radial wheel trigger: 'up' (the drag-up launcher) | 'tap'.
+  String get radialTrigger => s(kRadialTrigger, 'up');
   bool get showWebTab => b(kShowWebTab, true);
   bool get autoUpdate => b(kAutoUpdate, true);
   bool get motionEnabled => b(kMotion, true);

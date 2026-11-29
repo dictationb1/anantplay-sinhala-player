@@ -28,13 +28,21 @@ import 'bridge.dart';
 import 'package:anantplay_ui/mornye_ui/widgets/mornye_glass_notification.dart';
 
 class OnboardingScreen extends StatefulWidget {
-  const OnboardingScreen({super.key});
+  /// v3.5.0.a — THE SLIDE-1 RESET FORENSIC FIX (video_2 04:06/05:06, video_3
+  /// 00:46): the wizard is mounted by `_ShellRoot` with the persisted stage
+  /// forwarded EXPLICITLY (never an implicit 0), behind a STABLE GlobalKey so
+  /// a shell rebuild re-attaches the SAME state instead of remounting from
+  /// defaults. [initialStage] is only the SEED — the live authority is
+  /// `AppState.settings.onboardingStage`, re-synced in didUpdateWidget.
+  const OnboardingScreen({super.key, this.initialStage = 0});
+
+  final int initialStage;
 
   @override
-  State<OnboardingScreen> createState() => _OnboardingScreenState();
+  State<OnboardingScreen> createState() => OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen>
+class OnboardingScreenState extends State<OnboardingScreen>
     with WidgetsBindingObserver {
   // v3.4.6.k — THE AUTO-RETURN SLIDE-PERSISTENCE FIX (Part_01 00:45/01:15):
   // the PageController always restored the persisted stage, but `_page` (the
@@ -43,11 +51,39 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   // resume that rebuilt the tree) restarted the user on Slide 1. `_page` now
   // initializes from the SAME persisted stage, EVERY page change persists it
   // immediately, and the wizard resumes on the EXACT slide with Enabled ✓.
-  late final PageController _pages = PageController(
-      initialPage: AppState.of(context).settings.onboardingStage.clamp(0, 5));
-  late int _page =
-      AppState.of(context).settings.onboardingStage.clamp(0, 5);
+  // v3.5.0.a — the seed honors widget.initialStage first (the shell forwards
+  // the persisted stage at mount time), then the live snapshot.
+  int get _seedStage {
+    final live = AppState.of(context).settings.onboardingStage.clamp(0, 5);
+    // NEVER a lower seed than the live persisted stage: a remount mid-wizard
+    // (returning from Display-over-other-apps / App battery usage / the
+    // coach) must resume where the user was — Slide 1 only on a genuine
+    // first run where nothing was ever persisted.
+    final seeded = widget.initialStage.clamp(0, 5);
+    return seeded > live ? seeded : live;
+  }
+
+  late final PageController _pages = PageController(initialPage: _seedStage);
+  late int _page = _seedStage;
   static const _pageCount = 6;
+
+  /// v3.5.0.a — THE RE-SYNC LAW: when the live persisted stage moves AHEAD of
+  /// the mounted page (a permission auto-return that advanced the stage, or
+  /// the shell re-seeding after hydration), the controller jumps to it — a
+  /// mounted wizard can never sit on Slide 0 while the store says otherwise.
+  @override
+  void didUpdateWidget(OnboardingScreen old) {
+    super.didUpdateWidget(old);
+    final live = AppState.of(context).settings.onboardingStage.clamp(0, 5);
+    if (live > _page) {
+      _page = live;
+      _pages.jumpToPage(live);
+    } else if (widget.initialStage > old.initialStage &&
+        widget.initialStage > _page) {
+      _page = widget.initialStage.clamp(0, 5);
+      _pages.jumpToPage(_page);
+    }
+  }
 
   /// v3.4.6.k — THE FORWARD-SWIPE LOCK GATE: the slides whose OS permission
   /// is required before the user may advance. v3.4.6.m — now ALL required
@@ -718,8 +754,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           // v3.4.6.k — renamed per the red-pen audit: the slide-6 CTA starts
           // the coach walkthrough too (official AnantPlay + the floating
           // AnantPlayCoachService in one tap).
+          // v3.5.0.a — THE COACH RETURN LAW: the stage persists BEFORE the
+          // coach launches, so the coach's `Finish Setup` (and any shell
+          // relaunch it triggers) returns to Slide 6 — NEVER Slide 1.
           label: 'Open AnantPlay with User Guide',
-          onTap: () => AnantPlay.instance.openOfficialWithCoach(),
+          onTap: () {
+            _persistStageBeforeLeaving();   // v3.5.0.a — persist BEFORE the coach
+            AnantPlay.instance.openOfficialWithCoach();
+          },
           icon: mi.Icons.open_in_new_rounded,
         ),
         const SizedBox(height: 10),
